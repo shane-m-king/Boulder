@@ -3,12 +3,16 @@ import User from "@/models/userModel";
 import { NextRequest, NextResponse } from "next/server";
 import bcryptjs from "bcryptjs";
 import { z } from "zod";
+import { parseJsonBody } from "@/helpers/parseJsonBody";
 import { checkRateLimit, getClientIp, AUTH_RATE_LIMIT } from "@/helpers/rateLimit";
 
 // Zod schema for request body
 const registerSchema = z.object({
-  email: z.email({ message: "Invalid email address" }),
+  email: z.string({ message: "Invalid email address" }).trim().toLowerCase().pipe(z.email({ message: "Invalid email address" })),
+  // Trim before the length checks, so padding can't sneak a short name through
   username: z.string()
+    .trim()
+    .toLowerCase()
     .min(3, { message: "Username minimum 3 characters" })
     .max(20, { message: "Username maximum 20 characters" }),
   password: z.string()
@@ -30,13 +34,11 @@ export const POST = async (request: NextRequest) => {
       );
     }
 
-    const reqBody = await request.json();
+    const reqBody = await parseJsonBody(request);
+    if (reqBody instanceof NextResponse) return reqBody;
 
-    // Validate request body using Zod
-    const { email, username, password } = registerSchema.parse(reqBody);
-
-    const normalizedEmail = email.trim().toLowerCase();
-    const trimmedUsername = username.trim().toLowerCase();
+    // Validate request body using Zod (also trims and lowercases email/username)
+    const { email: normalizedEmail, username: trimmedUsername, password } = registerSchema.parse(reqBody);
 
     // Check if email already exists
     const existingEmail = await User.findOne({ email: normalizedEmail });

@@ -220,4 +220,31 @@ describe("/api/reviews/[id] Route", () => {
     expect(res.status).toBe(403);
     expect(data.error).toBe("Unauthorized");
   });
+
+  it("rejects updating title to an empty string", async () => {
+    const req = makeRequest(
+      `http://localhost:3000/api/reviews/${testReview._id}`,
+      "PATCH",
+      { title: "   " },
+      token
+    );
+
+    const res = await PATCH(req, { params: Promise.resolve({ id: testReview._id.toString() }) });
+    expect(res.status).toBe(400);
+
+    const stored = await Review.findById(testReview._id);
+    expect(stored?.title).not.toBe("");
+  });
+
+  it("rejects non-string review body on update", async () => {
+    const req = makeRequest(
+      `http://localhost:3000/api/reviews/${testReview._id}`,
+      "PATCH",
+      { reviewBody: 42 },
+      token
+    );
+
+    const res = await PATCH(req, { params: Promise.resolve({ id: testReview._id.toString() }) });
+    expect(res.status).toBe(400);
+  });
 });

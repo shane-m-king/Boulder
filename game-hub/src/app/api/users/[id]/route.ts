@@ -5,6 +5,7 @@ import Review from "@/models/reviewModel";
 import { NextRequest, NextResponse } from "next/server";
 import { verifyUser } from "@/helpers/verifyUser";
 import { invalidId } from "@/helpers/invalidId";
+import { parseJsonBody } from "@/helpers/parseJsonBody";
 
 interface Params {
   id: string;
@@ -83,12 +84,13 @@ export const PATCH = async (request: NextRequest, context: { params: Promise<Par
       );
     }
   
-    const body = await request.json();
-    const updates: any = {};
+    const body = await parseJsonBody(request);
+    if (body instanceof NextResponse) return body;
+    const updates: Record<string, string> = {};
   
     // Validate and set username
     if (body.username !== undefined) {
-      const username = body.username.trim().toLowerCase();
+      const username = typeof body.username === "string" ? body.username.trim().toLowerCase() : "";
       if (username.length < 3 || username.length > 20) {
         console.error("Invalid username length");
         return NextResponse.json(
@@ -110,6 +112,13 @@ export const PATCH = async (request: NextRequest, context: { params: Promise<Par
   
     // Validate and set bio
     if (body.bio !== undefined) {
+      if (typeof body.bio !== "string") {
+        console.error("Invalid bio");
+        return NextResponse.json(
+          { success: false, error: "Bio must be text" },
+          { status: 400 }
+        );
+      }
       const bio = body.bio.trim();
       if (bio.length > 200) {
         console.error("Bio length too long");

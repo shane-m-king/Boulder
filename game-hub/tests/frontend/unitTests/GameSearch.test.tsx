@@ -133,4 +133,25 @@ describe("GameSearch Component", () => {
 
     expect(screen.queryByText(/Clear filters/i)).not.toBeInTheDocument();
   });
+
+  // The API matches genres exactly, so these must equal IGDB's full names
+  it.each(["Real Time Strategy (RTS)", "Role-playing (RPG)", "Turn-based strategy (TBS)"])(
+    "offers the genre %s under its exact IGDB name",
+    (name) => {
+      render(
+        <GameSearch
+          search=""
+          setSearch={mockSetSearch}
+          genre=""
+          setGenre={mockSetGenre}
+          platform=""
+          setPlatform={mockSetPlatform}
+          clearFilters={mockClearFilters}
+          isSearching={false}
+        />
+      );
+
+      expect(screen.getByRole("option", { name })).toHaveValue(name);
+    }
+  );
 });

@@ -89,4 +89,13 @@ describe("/api/games/[id]/reviews Route", () => {
     expect(res.status).toBe(400);
     expect(data.success).toBe(false);
   });
+
+  it("returns 400 for an invalid user filter", async () => {
+    const req = makeRequest(
+      `http://localhost:3000/api/games/${testGame._id}/reviews?user=garbage`
+    );
+    const res = await GET(req, { params: Promise.resolve({ id: testGame._id.toString() }) });
+
+    expect(res.status).toBe(400);
+  });
 });

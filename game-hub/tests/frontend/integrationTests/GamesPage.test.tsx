@@ -1,4 +1,4 @@
-import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { render, screen, waitFor, fireEvent, act } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { GamesPage } from "@/app/games/page";
 import { apiRequest } from "@/helpers/apiRequest";
@@ -115,6 +115,106 @@ describe("/games page integration", () => {
     // Wait for the new page fetch
     await waitFor(() => {
       expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
+    });
+  });
+
+  describe("overlapping and debounced requests", () => {
+    const response = (title: string, totalPages = 1) => ({
+      games: [{ ...mockGames[0], title }],
+      page: 1,
+      totalPages,
+      total: 1,
+      limit: 9,
+    });
+    const urls = () => (apiRequest as jest.Mock).mock.calls.map((call) => call[0]);
+    const wait = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+
+    beforeEach(() => {
+      jest.useFakeTimers();
+    });
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    // Requests stay pending until the test settles them by genre
+    const mockPendingRequests = () => {
+      const pending: Record<string, { resolve: (v: unknown) => void; reject: (e: Error) => void }> = {};
+      (apiRequest as jest.Mock).mockImplementation(
+        (url: string) =>
+          new Promise((resolve, reject) => {
+            pending[new URLSearchParams(url.split("?")[1]).get("genre") ?? ""] = { resolve, reject };
+          })
+      );
+      return pending;
+    };
+
+    it("ignores a slow earlier response that arrives after a newer one", async () => {
+      const pending = mockPendingRequests();
+      render(<GamesPage />);
+      fireEvent.change(screen.getByLabelText(/genre/i), { target: { value: "Puzzle" } });
+
+      await act(async () => pending["Puzzle"].resolve(response("Newer Game")));
+      await act(async () => pending[""].resolve(response("Older Game")));
+
+      expect(screen.getByText("Newer Game")).toBeInTheDocument();
+      expect(screen.queryByText("Older Game")).not.toBeInTheDocument();
+    });
+
+    it("doesn't show an error from an outdated request", async () => {
+      const pending = mockPendingRequests();
+      render(<GamesPage />);
+      fireEvent.change(screen.getByLabelText(/genre/i), { target: { value: "Puzzle" } });
+
+      await act(async () => pending[""].reject(new Error("Too slow")));
+
+      expect(toast.error).not.toHaveBeenCalled();
+    });
+
+    it("sends one request once platform typing pauses", async () => {
+      (apiRequest as jest.Mock).mockResolvedValue(response("Elden Ring"));
+      render(<GamesPage />);
+      await wait(0);
+
+      const input = screen.getByLabelText(/platform/i);
+      for (const value of ["P", "PC", "PC "]) {
+        fireEvent.change(input, { target: { value } });
+        await wait(100);
+      }
+      expect(urls()).toHaveLength(1);
+
+      await wait(500);
+      expect(urls()).toHaveLength(2);
+      expect(urls()[1]).toContain("platform=PC");
+    });
+
+    it("returns to page 1 with a single request when searching from a later page", async () => {
+      (apiRequest as jest.Mock).mockResolvedValue(response("Elden Ring", 3));
+      render(<GamesPage />);
+      await wait(0);
+      fireEvent.click(screen.getByText("Next"));
+      await wait(0);
+
+      fireEvent.change(screen.getByPlaceholderText(/search games/i), { target: { value: "Ring" } });
+      await wait(500);
+
+      expect(urls()).toHaveLength(3);
+      expect(urls()[2]).toContain("page=1");
+      expect(urls()[2]).toContain("search=Ring");
+    });
+
+    it("clears every filter with a single request", async () => {
+      (apiRequest as jest.Mock).mockResolvedValue(response("Elden Ring"));
+      render(<GamesPage />);
+      fireEvent.change(screen.getByPlaceholderText(/search games/i), { target: { value: "Ring" } });
+      fireEvent.change(screen.getByLabelText(/platform/i), { target: { value: "PC" } });
+      await wait(500);
+      const before = urls().length;
+
+      fireEvent.click(screen.getByText(/clear filters/i));
+      await wait(1000);
+
+      expect(urls()).toHaveLength(before + 1);
+      expect(urls()[before]).toBe("/api/games?page=1&limit=9");
     });
   });
 });

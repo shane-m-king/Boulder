@@ -331,4 +331,34 @@ describe("/api/users/[id]/games Route", () => {
     expect(res.status).toBe(400);
     expect(data.error).toMatch(/400 characters or less/);
   });
+
+  it("returns 404 when adding a game that doesn't exist", async () => {
+    const fakeGameId = new mongoose.Types.ObjectId().toString();
+    const req = makeRequest(
+      `http://localhost:3000/api/users/${testUser._id}/games`,
+      "POST",
+      { game: fakeGameId },
+      token
+    );
+    const res = await POST(req, {
+      params: Promise.resolve({ id: testUser._id.toString() }),
+    });
+
+    expect(res.status).toBe(404);
+    expect(await UserGame.exists({ user: testUser._id, game: fakeGameId })).toBeNull();
+  });
+
+  it("rejects non-string notes with 400", async () => {
+    const req = makeRequest(
+      `http://localhost:3000/api/users/${testUser._id}/games`,
+      "POST",
+      { game: testGames[0]._id.toString(), notes: 5 },
+      token
+    );
+    const res = await POST(req, {
+      params: Promise.resolve({ id: testUser._id.toString() }),
+    });
+
+    expect(res.status).toBe(400);
+  });
 });

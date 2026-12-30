@@ -249,4 +249,42 @@ describe("/api/reviews Route", () => {
     expect([401, 403]).toContain(res.status);
     expect(data.success).toBe(false);
   });
+
+  it("rejects whitespace-only title with 400", async () => {
+    const req = makeRequest(
+      "http://localhost:3000/api/reviews",
+      "POST",
+      { game: testGame._id.toString(), rating: 5, title: "   ", reviewBody: "Body" },
+      token
+    );
+
+    const res = await POST(req);
+    expect(res.status).toBe(400);
+  });
+
+  it("rejects non-string title with 400", async () => {
+    const req = makeRequest(
+      "http://localhost:3000/api/reviews",
+      "POST",
+      { game: testGame._id.toString(), rating: 5, title: 123, reviewBody: "Body" },
+      token
+    );
+
+    const res = await POST(req);
+    expect(res.status).toBe(400);
+  });
+
+  it("rejects malformed JSON with 400", async () => {
+    const req = new NextRequest("http://localhost:3000/api/reviews", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: `token=${token}` },
+      body: "{not json",
+    });
+
+    const res = await POST(req);
+    const data = await res.json();
+
+    expect(res.status).toBe(400);
+    expect(data.error).toBe("Invalid JSON body");
+  });
 });

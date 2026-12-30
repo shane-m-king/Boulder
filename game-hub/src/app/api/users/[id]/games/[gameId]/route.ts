@@ -3,7 +3,8 @@ import UserGame from "@/models/userGameModel";
 import { verifyUser } from "@/helpers/verifyUser";
 import { NextRequest, NextResponse } from "next/server";
 import {invalidId } from "@/helpers/invalidId";
-import { STATUSES } from "@/constants/statuses";
+import { STATUSES, Status } from "@/constants/statuses";
+import { parseJsonBody } from "@/helpers/parseJsonBody";
 
 interface Params {
   id: string;
@@ -107,13 +108,14 @@ export const PATCH = async (request: NextRequest, context: { params: Promise<Par
       ); 
     }
 
-    const body = await request.json();
-    const updates: Record<string, any> = {};
+    const body = await parseJsonBody(request);
+    if (body instanceof NextResponse) return body;
+    const updates: Record<string, unknown> = {};
 
     // Validate and set status
     if (body.status !== undefined) {
-        const status = body.status.trim();
-      if (!STATUSES.includes(status)) {
+      const status = typeof body.status === "string" ? body.status.trim() : "";
+      if (!STATUSES.includes(status as Status)) {
         console.error("Invalid status");
         return NextResponse.json(
           { success: false, error: "Invalid status" },
@@ -125,6 +127,13 @@ export const PATCH = async (request: NextRequest, context: { params: Promise<Par
 
     // Validate and set notes
     if (body.notes !== undefined) {
+      if (typeof body.notes !== "string") {
+        console.error("Invalid notes");
+        return NextResponse.json(
+          { success: false, error: "Notes must be text" },
+          { status: 400 }
+        );
+      }
       const notes = body.notes.trim();
       if (notes.length > 400) {
         console.error("Game notes too long");

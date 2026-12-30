@@ -5,6 +5,7 @@ import Game from "@/models/gameModel";
 import User from "@/models/userModel";
 import { verifyUser } from "@/helpers/verifyUser";
 import { invalidId } from "@/helpers/invalidId";
+import { parseJsonBody } from "@/helpers/parseJsonBody";
 
 export const GET = async (request: NextRequest) => {
   try {
@@ -40,11 +41,16 @@ export const POST = async (request: NextRequest) => {
       );
     }
 
-    const body = await request.json();
-    const { game, rating, title, reviewBody } = body;
+    const body = await parseJsonBody(request);
+    if (body instanceof NextResponse) return body;
+    const { game, rating } = body;
+
+    // Trim before the emptiness check so whitespace-only fields are rejected
+    const title = typeof body.title === "string" ? body.title.trim() : "";
+    const reviewBody = typeof body.reviewBody === "string" ? body.reviewBody.trim() : "";
 
     // Validate fields
-    if (!game || !title || !reviewBody) {
+    if (typeof game !== "string" || !game || !title || !reviewBody) {
       console.error("Missing review fields");
       return NextResponse.json(
         { success: false, error: "Review fields missing." },
@@ -57,7 +63,7 @@ export const POST = async (request: NextRequest) => {
     if (idCheckFailed) return idCheckFailed;
 
     // Ensure rating is within range
-    if (!Number.isInteger(rating) || rating < 0 || rating > 10) {
+    if (typeof rating !== "number" || !Number.isInteger(rating) || rating < 0 || rating > 10) {
       console.error("Invalid rating");
       return NextResponse.json(
         { success: false, error: "Rating must be 0-10." },
@@ -112,8 +118,8 @@ export const POST = async (request: NextRequest) => {
       user: userData.id,
       game,
       rating,
-      title: title.trim(),
-      reviewBody: reviewBody.trim(),
+      title,
+      reviewBody,
     });
 
     // Show user and game in response

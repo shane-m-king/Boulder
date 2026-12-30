@@ -38,14 +38,14 @@ export const GameSearch = ({
     "Puzzle",
     "Quiz/Trivia",
     "Racing",
-    "Real Time Strategy",
-    "Role-playing",
+    "Real Time Strategy (RTS)",
+    "Role-playing (RPG)",
     "Shooter",
     "Simulator",
     "Sport",
     "Strategy",
     "Tactical",
-    "Turn-based strategy",
+    "Turn-based strategy (TBS)",
     "Visual Novel"
   ];
 

@@ -8,7 +8,8 @@ import { invalidId } from "@/helpers/invalidId";
 import { verifyUser } from "@/helpers/verifyUser";
 import { escapeRegex } from "@/helpers/escapeRegex";
 import { getPagination } from "@/helpers/pagination";
-import { STATUSES } from "@/constants/statuses";
+import { STATUSES, Status } from "@/constants/statuses";
+import { parseJsonBody } from "@/helpers/parseJsonBody";
 
 interface Params {
   id: string;
@@ -147,10 +148,11 @@ export const POST = async (request: NextRequest, context: { params: Promise<Para
       );
     }
 
-    const body = await request.json();
+    const body = await parseJsonBody(request);
+    if (body instanceof NextResponse) return body;
     const { game, status, notes } = body;
 
-    if (!game) {
+    if (typeof game !== "string" || !game) {
       console.error("Game not found");
       return NextResponse.json({ success: false, error: "Game not found" }, { status: 400 });
     }
@@ -159,16 +161,9 @@ export const POST = async (request: NextRequest, context: { params: Promise<Para
     const idCheckFailed = invalidId(game);
     if (idCheckFailed) return idCheckFailed;
 
-    // Prevent duplicate entries
-    const existing = await UserGame.findOne({ user: params.id, game });
-    if (existing) {
-      console.error("Game already added");
-      return NextResponse.json({ success: false, error: "Game already added to user profile" }, { status: 409 });
-    }
-
     // Validate status (matches the PATCH handler; otherwise Mongoose enum
     // validation would throw and surface as a 500)
-    if (status !== undefined && !STATUSES.includes(status)) {
+    if (status !== undefined && !STATUSES.includes(status as Status)) {
       console.error("Invalid status");
       return NextResponse.json(
         { success: false, error: "Invalid status" },
@@ -176,8 +171,16 @@ export const POST = async (request: NextRequest, context: { params: Promise<Para
       );
     }
 
-    // Validate notes length
-    if (notes && notes.length > 400) {
+    // Validate notes
+    if (notes !== undefined && typeof notes !== "string") {
+      console.error("Invalid notes");
+      return NextResponse.json(
+        { success: false, error: "Notes must be text" },
+        { status: 400 }
+      );
+    }
+    const trimmedNotes = notes?.trim() ?? "";
+    if (trimmedNotes.length > 400) {
       console.error("Game notes are too long");
       return NextResponse.json(
         { success: false, error: "Notes must be 400 characters or less." },
@@ -185,12 +188,27 @@ export const POST = async (request: NextRequest, context: { params: Promise<Para
       );
     }
 
+    // Ensure the game exists, so the library can't hold entries that point
+    // at nothing
+    const gameExists = await Game.exists({ _id: game });
+    if (!gameExists) {
+      console.error("Game not found");
+      return NextResponse.json({ success: false, error: "Game not found" }, { status: 404 });
+    }
+
+    // Prevent duplicate entries
+    const existing = await UserGame.findOne({ user: params.id, game });
+    if (existing) {
+      console.error("Game already added");
+      return NextResponse.json({ success: false, error: "Game already added to user profile" }, { status: 409 });
+    }
+
     // Add game to user
     const newUserGame = await UserGame.create({
       user: params.id,
       game,
       status: status || "Not Owned",
-      notes: notes?.trim() || "",
+      notes: trimmedNotes,
     });
 
     const populatedUserGame = await newUserGame.populate("game", "-__v -createdAt -updatedAt");

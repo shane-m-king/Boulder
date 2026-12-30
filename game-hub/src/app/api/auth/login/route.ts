@@ -3,6 +3,7 @@ import User from "@/models/userModel";
 import { NextRequest, NextResponse } from "next/server";
 import bcryptjs from "bcryptjs";
 import jwt from "jsonwebtoken";
+import { parseJsonBody } from "@/helpers/parseJsonBody";
 import { checkRateLimit, getClientIp, AUTH_RATE_LIMIT, AUTH_IP_RATE_LIMIT } from "@/helpers/rateLimit";
 
 
@@ -22,7 +23,8 @@ export const POST = async (request: NextRequest) => {
       );
     }
 
-    const reqBody = await request.json();
+    const reqBody = await parseJsonBody(request);
+    if (reqBody instanceof NextResponse) return reqBody;
     const { username, password } = reqBody;
 
     // Check for username and password

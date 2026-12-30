@@ -3,6 +3,7 @@ import Review from "@/models/reviewModel";
 import { verifyUser } from "@/helpers/verifyUser";
 import { NextRequest, NextResponse } from "next/server";
 import { invalidId } from "@/helpers/invalidId";
+import { parseJsonBody } from "@/helpers/parseJsonBody";
 
 interface Params {
   id: string;
@@ -84,13 +85,14 @@ export const PATCH = async (request: NextRequest, context: { params: Promise<Par
       );
     }
 
-    const body = await request.json();
-    const updates: Record<string, any> = {};
+    const body = await parseJsonBody(request);
+    if (body instanceof NextResponse) return body;
+    const updates: Record<string, unknown> = {};
 
     // Validate and set rating
     if (body.rating !== undefined) {
       const rating = body.rating;
-      if (!Number.isInteger(rating) || rating < 0 || rating > 10) {
+      if (typeof rating !== "number" || !Number.isInteger(rating) || rating < 0 || rating > 10) {
         console.error("Invalid rating");
         return NextResponse.json(
           { success: false, error: "Rating must be between 0 and 10" },
@@ -100,13 +102,14 @@ export const PATCH = async (request: NextRequest, context: { params: Promise<Par
       updates.rating = rating;
     }
 
-    // Validate and set title
+    // Validate and set title (findByIdAndUpdate skips schema validators, so
+    // emptiness must be checked here)
     if (body.title !== undefined) {
-      const title = body.title.trim();
-      if (title.length > 40) {
+      const title = typeof body.title === "string" ? body.title.trim() : "";
+      if (!title || title.length > 40) {
         console.error("Invalid title");
         return NextResponse.json(
-          { success: false, error: "Review title must be 40 characters or less" },
+          { success: false, error: "Review title must be 1-40 characters" },
           { status: 400 }
         );
       }
@@ -115,11 +118,11 @@ export const PATCH = async (request: NextRequest, context: { params: Promise<Par
 
     // Validate and set review body
     if (body.reviewBody !== undefined) {
-      const reviewBody = body.reviewBody.trim();
-      if (reviewBody.length > 400) {
+      const reviewBody = typeof body.reviewBody === "string" ? body.reviewBody.trim() : "";
+      if (!reviewBody || reviewBody.length > 400) {
         console.error("Invalid review body");
         return NextResponse.json(
-          { success: false, error: "Review body must be 400 characters or less" },
+          { success: false, error: "Review body must be 1-400 characters" },
           { status: 400 }
         );
       }

@@ -37,6 +37,10 @@ export const GET = async (
 
     // Filters
     const userId = searchParams.get("user"); // filter by specific user
+    if (userId) {
+      const userIdCheckFailed = invalidId(userId);
+      if (userIdCheckFailed) return userIdCheckFailed;
+    }
     const requestedSort = searchParams.get("sort") || "-updatedAt";
     const sort = ALLOWED_SORTS.includes(requestedSort) ? requestedSort : "-updatedAt"; // newest first
 

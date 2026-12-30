@@ -378,4 +378,21 @@ describe("/api/users/[id]/games/[gameId] Route", () => {
     });
     expect(res.status).toBe(400);
   });
+
+  it("rejects non-string status on update", async () => {
+    const req = makeRequest(
+      `http://localhost:3000/api/users/${testUser._id}/games/${testGame._id}`,
+      "PATCH",
+      { status: 1 },
+      token
+    );
+    const res = await PATCH(req, {
+      params: Promise.resolve({
+        id: testUser._id.toString(),
+        gameId: testGame._id.toString(),
+      }),
+    });
+
+    expect(res.status).toBe(400);
+  });
 });

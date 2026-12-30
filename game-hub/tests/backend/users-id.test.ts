@@ -342,4 +342,16 @@ describe("/api/users/[id] Route", () => {
     expect(res.status).toBe(400);
     expect(data.error).toBe("Invalid ID");
   });
+
+  it("rejects non-string bio with 400", async () => {
+    const req = makeRequest(
+      `http://localhost:3000/api/users/${testUser._id}`,
+      "PATCH",
+      { bio: 123 },
+      token
+    );
+
+    const res = await PATCH(req, { params: Promise.resolve({ id: testUser._id.toString() }) });
+    expect(res.status).toBe(400);
+  });
 });

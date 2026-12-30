@@ -120,4 +120,28 @@ describe("/api/auth/register Route", () => {
     expect(data.success).toBe(false);
     expect(data.error).toMatch(/Password minimum 6 characters/);
   });
+
+  it("trims the username before checking its length", async () => {
+    const req = makePostRequest({
+      email: "padded@example.com",
+      username: "  ab  ",
+      password: "password123",
+    });
+
+    const res = await POST(req);
+    const data = await res.json();
+
+    expect(res.status).toBe(400);
+    expect(data.error).toMatch(/Username minimum 3 characters/);
+  });
+
+  it("rejects malformed JSON with 400", async () => {
+    const req = new NextRequest("http://localhost:3000/api/auth/register", {
+      method: "POST",
+      body: "{not json",
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(400);
+  });
 });
