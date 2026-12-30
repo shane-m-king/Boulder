@@ -5,6 +5,7 @@ import User from "@/models/userModel";
 import RateLimit from "@/models/rateLimitModel";
 import { checkRateLimit, AUTH_RATE_LIMIT } from "@/helpers/rateLimit";
 import mongoose from "mongoose";
+import bcryptjs from "bcryptjs";
 
 const makeLoginRequest = (body: any, ip: string) =>
   new NextRequest("http://localhost:3000/api/auth/login", {
@@ -81,5 +82,41 @@ describe("Auth rate limiting", () => {
     );
     // A fresh IP is unaffected by another IP hitting the limit
     expect(res.status).toBe(401);
+  });
+
+  describe("simultaneous and successful attempts", () => {
+    const burst = async (key: string, attempts: number) => {
+      const results = await Promise.all(
+        Array.from({ length: attempts }, () => checkRateLimit(key, AUTH_RATE_LIMIT))
+      );
+      return results.filter((result) => !result.limited).length;
+    };
+
+    beforeAll(() => RateLimit.init()); // the unique index must exist
+
+    it("holds the limit when a new window starts with simultaneous attempts", async () => {
+      expect(await burst("burst:new", 30)).toBe(AUTH_RATE_LIMIT.max);
+    });
+
+    it("holds the limit when an expired window restarts with simultaneous attempts", async () => {
+      await RateLimit.create({ key: "burst:expired", count: 99, expiresAt: new Date(0) });
+      expect(await burst("burst:expired", 30)).toBe(AUTH_RATE_LIMIT.max);
+    });
+
+    it("doesn't lock out someone who keeps logging in correctly", async () => {
+      await User.create({
+        username: "frequent",
+        email: "frequent@example.com",
+        password: await bcryptjs.hash("password123", 4),
+      });
+
+      for (let i = 0; i < AUTH_RATE_LIMIT.max + 2; i++) {
+        const res = await loginPOST(
+          makeLoginRequest({ username: "frequent", password: "password123" }, "192.0.2.50")
+        );
+        expect(res.status).toBe(200);
+      }
+      await User.deleteMany({});
+    });
   });
 });

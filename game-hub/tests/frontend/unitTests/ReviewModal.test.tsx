@@ -123,4 +123,32 @@ describe("ReviewModal Component", () => {
     fireEvent.click(screen.getByText(/cancel/i));
     expect(onClose).toHaveBeenCalled();
   });
+
+  it("stays open with the user's text when saving fails", async () => {
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    (apiRequest as jest.Mock).mockRejectedValueOnce(new Error("Server is down"));
+    const onClose = jest.fn();
+    renderModal({
+      onClose,
+      existingReview: { title: "My Title", body: "My text", rating: 5 },
+      reviewId: "r123",
+    });
+
+    fireEvent.click(screen.getByText(/submit review/i));
+
+    expect(await screen.findByText("Server is down")).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByDisplayValue("My text")).toBeInTheDocument();
+  });
+
+  it("keeps what the user typed when the parent re-renders", () => {
+    const props = { gameId: "g1", reviewId: "r1", onClose: jest.fn() };
+    const review = () => ({ title: "Old", body: "Text", rating: 5 });
+    const { rerender } = render(<ReviewModal {...props} existingReview={review()} />);
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "New title" } });
+
+    rerender(<ReviewModal {...props} existingReview={review()} />);
+
+    expect(screen.getByLabelText("Title")).toHaveValue("New title");
+  });
 });

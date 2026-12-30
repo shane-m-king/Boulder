@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useState, useRef } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { apiRequest } from "@/helpers/apiRequest";
 import toast from "react-hot-toast";
 import GameSearch from "../components/GameSearch";
@@ -22,33 +23,70 @@ interface GamesResponse {
   totalPages: number;
 }
 
+interface Filters {
+  search: string;
+  genre: string;
+  platform: string;
+  page: number;
+}
+
 export const GamesPage = () => {
+  // The URL holds the applied filters, so they survive leaving the page and
+  // coming back, refreshing, or sharing the link
+  const searchParams = useSearchParams();
+  const search = searchParams.get("search") ?? "";
+  const genre = searchParams.get("genre") ?? "";
+  const platform = searchParams.get("platform") ?? "";
+  const page = Math.max(1, parseInt(searchParams.get("page") ?? "", 10) || 1);
+
+  // What's typed in the text filters, applied to the URL once typing pauses
+  const [searchText, setSearchText] = useState(search);
+  const [platformText, setPlatformText] = useState(platform);
+  const lastApplied = useRef({ search, platform });
+
   const [games, setGames] = useState<Game[]>([]);
-  const [search, setSearch] = useState("");
-  const [debouncedSearch, setDebouncedSearch] = useState(search);
-  const [genre, setGenre] = useState("");
-  const [platform, setPlatform] = useState("");
-  const [debouncedPlatform, setDebouncedPlatform] = useState(platform);
   const [loading, setLoading] = useState(true);
   const [isSearching, setIsSearching] = useState(false);
-  const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const limit = 9;
 
   // Reference to top of page
   const topRef = useRef<HTMLDivElement | null>(null);
 
-  // Debounce the text filters to reduce fetch frequency. The page resets along
-  // with them, so typing on a later page doesn't refetch the old filters first
+  // Replaces the current history entry, so Back leaves the page instead of
+  // stepping through every filter change
+  const applyFilters = useCallback((filters: Filters) => {
+    lastApplied.current = { search: filters.search, platform: filters.platform };
+    const params = new URLSearchParams();
+    if (filters.search) params.set("search", filters.search);
+    if (filters.genre) params.set("genre", filters.genre);
+    if (filters.platform) params.set("platform", filters.platform);
+    if (filters.page > 1) params.set("page", String(filters.page));
+    const query = params.toString();
+    window.history.replaceState(null, "", query ? `/games?${query}` : "/games");
+  }, []);
+
+  const hasPendingText = searchText !== search || platformText !== platform;
+  const applyPendingText = useCallback(() => {
+    if (hasPendingText) {
+      applyFilters({ search: searchText, genre, platform: platformText, page: 1 });
+    }
+  }, [hasPendingText, applyFilters, searchText, genre, platformText]);
+
+  // Debounce the text filters to reduce fetch frequency
   useEffect(() => {
-    if (search === debouncedSearch && platform === debouncedPlatform) return;
-    const handler = setTimeout(() => {
-      setDebouncedSearch(search);
-      setDebouncedPlatform(platform);
-      setPage(1);
-    }, 500);
+    const handler = setTimeout(applyPendingText, 500);
     return () => clearTimeout(handler);
-  }, [search, platform, debouncedSearch, debouncedPlatform]);
+  }, [applyPendingText]);
+
+  // Update the text boxes when the URL changes from outside this page (e.g. the
+  // navbar's Games link), but not for our own changes, which could undo typing
+  useEffect(() => {
+    if (search === lastApplied.current.search && platform === lastApplied.current.platform) return;
+    lastApplied.current = { search, platform };
+    setSearchText(search);
+    setPlatformText(platform);
+  }, [search, platform]);
 
   // Scroll to top when page changes
   useEffect(() => {
@@ -68,12 +106,18 @@ export const GamesPage = () => {
         const params = new URLSearchParams();
         params.set("page", String(page));
         params.set("limit", String(limit));
-        if (debouncedSearch) params.set("search", debouncedSearch);
+        if (search) params.set("search", search);
         if (genre) params.set("genre", genre);
-        if (debouncedPlatform) params.set("platform", debouncedPlatform);
+        if (platform) params.set("platform", platform);
 
         const data = await apiRequest<GamesResponse>(`/api/games?${params}`);
         if (stale) return;
+
+        // A saved link can point past the last page if the results have shrunk
+        if (page > 1 && page > data.totalPages) {
+          applyFilters({ search, genre, platform, page: Math.max(data.totalPages, 1) });
+          return;
+        }
         setGames(data.games);
         setTotalPages(data.totalPages);
       } catch (err: any) {
@@ -90,15 +134,12 @@ export const GamesPage = () => {
     return () => {
       stale = true;
     };
-  }, [debouncedSearch, genre, debouncedPlatform, page]);
+  }, [search, genre, platform, page, applyFilters]);
 
   const clearFilters = () => {
-    setSearch("");
-    setDebouncedSearch("");
-    setGenre("");
-    setPlatform("");
-    setDebouncedPlatform("");
-    setPage(1);
+    setSearchText("");
+    setPlatformText("");
+    applyFilters({ search: "", genre: "", platform: "", page: 1 });
   };
 
   return (
@@ -109,25 +150,39 @@ export const GamesPage = () => {
         </h1>
 
         <GameSearch
-          search={search}
-          setSearch={setSearch}
+          search={searchText}
+          setSearch={setSearchText}
           genre={genre}
-          setGenre={(val) => {
-            setGenre(val);
-            setPage(1);
-          }}
-          platform={platform}
-          setPlatform={setPlatform}
+          setGenre={(val) =>
+            applyFilters({ search: searchText, genre: val, platform: platformText, page: 1 })
+          }
+          platform={platformText}
+          setPlatform={setPlatformText}
           clearFilters={clearFilters}
           isSearching={isSearching}
         />
 
-        <GameList games={games} loading={loading} clearFilters={clearFilters} />
+        {/* Applies unfinished typing before a click opens a game, so the timer
+            can't change the URL in the middle of that navigation */}
+        <div onClickCapture={applyPendingText}>
+          <GameList games={games} loading={loading} clearFilters={clearFilters} />
+        </div>
 
-        <GamePages page={page} totalPages={totalPages} setPage={setPage} />
+        <GamePages
+          page={page}
+          totalPages={totalPages}
+          setPage={(val) => applyFilters({ search, genre, platform, page: val })}
+        />
       </div>
     </section>
   );
 }
 
-export default GamesPage;
+// useSearchParams needs a Suspense boundary for the page to be prerendered
+const GamesPageWithSuspense = () => (
+  <Suspense>
+    <GamesPage />
+  </Suspense>
+);
+
+export default GamesPageWithSuspense;

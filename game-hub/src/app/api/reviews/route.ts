@@ -6,6 +6,7 @@ import User from "@/models/userModel";
 import { verifyUser } from "@/helpers/verifyUser";
 import { invalidId } from "@/helpers/invalidId";
 import { parseJsonBody } from "@/helpers/parseJsonBody";
+import { isDuplicateKeyError } from "@/helpers/isDuplicateKeyError";
 
 export const GET = async (request: NextRequest) => {
   try {
@@ -139,6 +140,13 @@ export const POST = async (request: NextRequest) => {
       { status: 201 }
     );
   } catch (error: any) {
+    // Two identical requests at once can both pass the check above
+    if (isDuplicateKeyError(error)) {
+      return NextResponse.json(
+        { success: false, error: "User already reviewed this game." },
+        { status: 409 }
+      );
+    }
     console.error("Error creating review:", error);
     return NextResponse.json(
       { success: false, error: "Failed to create review." },

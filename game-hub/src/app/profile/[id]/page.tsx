@@ -112,30 +112,24 @@ export const UserProfilePage = ({
   const isCurrentUser = user?.id === profile?._id;
 
   const handleSaveBio = async () => {
-  try {
-    const savePromise = apiRequest<{user: UserProfile}>(`/api/users/${userId}`, {
-      method: "PATCH",
-      body: JSON.stringify({ bio: bioDraft }),
-    });
+    const result = await toastAction(
+      apiRequest<{ user: UserProfile }>(`/api/users/${userId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ bio: bioDraft }),
+      }),
+      {
+        loading: "Saving bio...",
+        success: "Bio updated successfully!",
+        error: (err) => err.message || "Failed to update bio.",
+      }
+    );
 
-    const result = await toastAction(savePromise, {
-      loading: "Saving bio...",
-      success: "Bio updated successfully!",
-      error: "Failed to update bio.",
-    });
-
-    const updatedUser = result?.user;
-    if (updatedUser) {
-      setProfile((prev) => (prev ? { ...prev, ...updatedUser } : updatedUser));
-      setBioDraft(updatedUser.bio || "");
-    }
-  } catch (err) {
-    console.error("Error saving bio:", err);
-  } finally {
-    setEditingBio(false); 
-  }  
-};
-
+    // Nothing comes back when saving fails, so the editor stays open
+    if (!result) return;
+    setProfile((prev) => (prev ? { ...prev, ...result.user } : result.user));
+    setBioDraft(result.user.bio || "");
+    setEditingBio(false);
+  };
 
   // Loading Skeleton
   if (loading)
@@ -198,7 +192,10 @@ export const UserProfilePage = ({
                   />
                   <div className="flex justify-end gap-3">
                     <button
-                      onClick={() => setEditingBio(false)}
+                      onClick={() => {
+                        setBioDraft(profile.bio || "");
+                        setEditingBio(false);
+                      }}
                       className="px-3 py-1.5 text-sm rounded-md border border-boulder-gold/40 text-gray-400 hover:text-foreground hover:border-boulder-accent transition-all cursor-pointer"
                     >
                       Cancel

@@ -98,4 +98,23 @@ describe("/api/games/[id]/reviews Route", () => {
 
     expect(res.status).toBe(400);
   });
+
+  it("doesn't repeat or skip reviews that share a timestamp", async () => {
+    await Review.collection.updateMany(
+      { game: testGame._id },
+      { $set: { updatedAt: new Date("2025-01-01") } }
+    );
+
+    const ids: string[] = [];
+    for (const page of [1, 2, 3]) {
+      const req = makeRequest(
+        `http://localhost:3000/api/games/${testGame._id}/reviews?page=${page}&limit=1`
+      );
+      const res = await GET(req, { params: Promise.resolve({ id: testGame._id.toString() }) });
+      ids.push(...(await res.json()).data.reviews.map((r: { _id: string }) => r._id));
+    }
+
+    expect(ids).toEqual([...ids].sort());
+    expect(new Set(ids).size).toBe(3);
+  });
 });

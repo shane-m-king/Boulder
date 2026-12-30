@@ -4,8 +4,11 @@ import { NextRequest, NextResponse } from "next/server";
 import bcryptjs from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { parseJsonBody } from "@/helpers/parseJsonBody";
-import { checkRateLimit, getClientIp, AUTH_RATE_LIMIT, AUTH_IP_RATE_LIMIT } from "@/helpers/rateLimit";
+import { checkRateLimit, resetRateLimit, getClientIp, AUTH_RATE_LIMIT, AUTH_IP_RATE_LIMIT } from "@/helpers/rateLimit";
 
+// Hash of a random string nobody knows, compared against when the username
+// doesn't exist so both cases take equally long
+const UNKNOWN_USER_HASH = "$2b$10$VWsh2qLUF6WKJuFApviXmuoke5apcbki8KxkuwXwfKh8pje6NpNg.";
 
 export const POST = async (request: NextRequest) => {
   try {
@@ -39,10 +42,8 @@ export const POST = async (request: NextRequest) => {
 
     // Fine-grained limit keyed by IP+account, so users behind a shared IP
     // don't pool attempts (key length capped: login accepts arbitrary input)
-    const accountLimit = await checkRateLimit(
-      `${ip}:${trimmedUsername.slice(0, 64)}:login`,
-      AUTH_RATE_LIMIT
-    );
+    const accountKey = `${ip}:${trimmedUsername.slice(0, 64)}:login`;
+    const accountLimit = await checkRateLimit(accountKey, AUTH_RATE_LIMIT);
     if (accountLimit.limited) {
       return NextResponse.json(
         { success: false, error: "Too many login attempts. Please try again later." },
@@ -56,17 +57,15 @@ export const POST = async (request: NextRequest) => {
       { status: 401 }
     );
 
-    // Check if username exists
+    // Check username and password
     const user = await User.findOne({ username: trimmedUsername });
-    if (!user) {
+    const validPassword = await bcryptjs.compare(password, user?.password ?? UNKNOWN_USER_HASH);
+    if (!user || !validPassword) {
       return invalidCredentials;
     }
 
-    // Check password
-    const validPassword = await bcryptjs.compare(password, user.password);
-    if (!validPassword) {
-      return invalidCredentials;
-    }
+    // Only failed attempts should count towards locking this account
+    await resetRateLimit(accountKey);
 
     // Create token
     const tokenData = {

@@ -10,6 +10,26 @@ jest.mock("react-hot-toast", () => ({
   error: jest.fn(),
 }));
 
+// Like Next, re-render when the URL changes through the History API
+jest.mock("next/navigation", () => {
+  const { useSyncExternalStore } = jest.requireActual("react");
+  const { window } = globalThis; // jest.mock factories can't use the global directly
+  const listeners = new Set<() => void>();
+  const replaceState = window.history.replaceState.bind(window.history);
+  window.history.replaceState = (...args) => {
+    replaceState(...args);
+    listeners.forEach((notify) => notify());
+  };
+  const subscribe = (notify: () => void) => {
+    listeners.add(notify);
+    return () => listeners.delete(notify);
+  };
+  return {
+    useSearchParams: () =>
+      new URLSearchParams(useSyncExternalStore(subscribe, () => window.location.search)),
+  };
+});
+
 describe("/games page integration", () => {
   const mockGames = [
     { _id: "1", title: "Elden Ring", genres: ["RPG"], platforms: ["PC"], thumbnailUrl: "", IGDBid: 1 },
@@ -23,6 +43,7 @@ describe("/games page integration", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    window.history.replaceState(null, "", "/games");
   });
 
   it("renders initial loading state and then fetched games", async () => {
@@ -215,6 +236,70 @@ describe("/games page integration", () => {
 
       expect(urls()).toHaveLength(before + 1);
       expect(urls()[before]).toBe("/api/games?page=1&limit=9");
+    });
+  });
+
+  describe("filters in the URL", () => {
+    const respondWith = (totalPages: number) =>
+      (apiRequest as jest.Mock).mockResolvedValue({ games: mockGames, page: 1, totalPages, total: 2, limit: 9 });
+    const lastUrl = () => (apiRequest as jest.Mock).mock.calls.at(-1)[0];
+
+    it("restores search, filters and page after leaving and coming back", async () => {
+      respondWith(5);
+      const { unmount } = render(<GamesPage />);
+      fireEvent.change(screen.getByLabelText(/genre/i), { target: { value: "Puzzle" } });
+      fireEvent.change(screen.getByPlaceholderText(/search games/i), { target: { value: "Ring & Co" } });
+      fireEvent.change(screen.getByLabelText(/platform/i), { target: { value: "PC" } });
+      await waitFor(() => expect(window.location.search).toContain("search="));
+      fireEvent.click(await screen.findByRole("button", { name: "3" }));
+      await waitFor(() => expect(window.location.search).toContain("page=3"));
+      unmount();
+      (apiRequest as jest.Mock).mockClear();
+
+      render(<GamesPage />);
+
+      expect(await screen.findByText("Elden Ring")).toBeInTheDocument();
+      expect(screen.getByPlaceholderText(/search games/i)).toHaveValue("Ring & Co");
+      expect(screen.getByLabelText(/genre/i)).toHaveValue("Puzzle");
+      expect(screen.getByLabelText(/platform/i)).toHaveValue("PC");
+      expect(apiRequest).toHaveBeenCalledTimes(1);
+      expect(Object.fromEntries(new URLSearchParams(lastUrl().split("?")[1]))).toEqual({
+        page: "3", limit: "9", search: "Ring & Co", genre: "Puzzle", platform: "PC",
+      });
+    });
+
+    it("clears the boxes when the URL is reset from outside the page", async () => {
+      respondWith(1);
+      window.history.replaceState(null, "", "/games?search=Ring");
+      render(<GamesPage />);
+      await screen.findByText("Elden Ring");
+
+      await act(async () => window.history.replaceState(null, "", "/games"));
+
+      expect(screen.getByPlaceholderText(/search games/i)).toHaveValue("");
+      expect(lastUrl()).toBe("/api/games?page=1&limit=9");
+    });
+
+    it("moves to the last page when the URL points past it", async () => {
+      respondWith(2);
+      window.history.replaceState(null, "", "/games?page=50");
+      render(<GamesPage />);
+
+      await waitFor(() => expect(window.location.search).toBe("?page=2"));
+      expect(await screen.findByText("Elden Ring")).toBeInTheDocument();
+    });
+
+    it("applies unfinished typing when a game is clicked", async () => {
+      respondWith(1);
+      render(<GamesPage />);
+      const game = await screen.findByText("Elden Ring");
+      fireEvent.change(screen.getByPlaceholderText(/search games/i), { target: { value: "Ring" } });
+
+      await act(async () => {
+        fireEvent.click(game);
+      });
+
+      expect(window.location.search).toBe("?search=Ring");
     });
   });
 });

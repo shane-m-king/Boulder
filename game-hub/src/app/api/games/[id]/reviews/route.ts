@@ -54,7 +54,7 @@ export const GET = async (
         { path: "user", select: "username" },
         { path: "game", select: "title" },
       ])
-      .sort(sort)
+      .sort(`${sort} _id`) // _id tie-break keeps pagination stable
       .skip(skip)
       .limit(limit);
 

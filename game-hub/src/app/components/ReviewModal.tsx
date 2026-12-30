@@ -24,14 +24,15 @@ export const ReviewModal = ({ gameId, reviewId, onClose, onSuccess, existingRevi
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Sets review data if data arrives late
+  // Sets review data if data arrives late. Compares the values rather than the
+  // object, which parents may recreate on every render while the user is typing
+  const { title: savedTitle, body: savedBody, rating: savedRating } = existingReview ?? {};
   useEffect(() => {
-  if (existingReview) {
-    setTitle(existingReview.title);
-    setReviewBody(existingReview.body);
-    setRating(existingReview.rating);
-  }
-}, [existingReview]);
+    if (savedTitle === undefined || savedBody === undefined || savedRating === undefined) return;
+    setTitle(savedTitle);
+    setReviewBody(savedBody);
+    setRating(savedRating);
+  }, [savedTitle, savedBody, savedRating]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -47,27 +48,30 @@ export const ReviewModal = ({ gameId, reviewId, onClose, onSuccess, existingRevi
     setIsSubmitting(true);
 
     try {
-      await toastAction(
-        apiRequest(isEditMode ? `/api/reviews/${reviewId}` : `/api/reviews`, {
-          method: isEditMode ? "PATCH" : "POST",
-          // The server derives the user from the auth token, so it isn't sent here
-          body: isEditMode ? JSON.stringify({
-            title: title.trim(),
-            reviewBody: reviewBody.trim(),
-            rating,
-          }) : JSON.stringify({
-            game: gameId,
-            title: title.trim(),
-            reviewBody: reviewBody.trim(),
-            rating,
-          }),
+      const request = apiRequest(isEditMode ? `/api/reviews/${reviewId}` : `/api/reviews`, {
+        method: isEditMode ? "PATCH" : "POST",
+        // The server derives the user from the auth token, so it isn't sent here
+        body: isEditMode ? JSON.stringify({
+          title: title.trim(),
+          reviewBody: reviewBody.trim(),
+          rating,
+        }) : JSON.stringify({
+          game: gameId,
+          title: title.trim(),
+          reviewBody: reviewBody.trim(),
+          rating,
         }),
-        {
-          loading: isEditMode ? "Updating your review..." : "Submitting your review...",
-          success: isEditMode ? "Review updated!" : "Review submitted!",
-          error: (err) => err.message || "Failed to save review.",
-        }
-      );
+      });
+
+      await toastAction(request, {
+        loading: isEditMode ? "Updating your review..." : "Submitting your review...",
+        success: isEditMode ? "Review updated!" : "Review submitted!",
+        error: (err) => err.message || "Failed to save review.",
+      });
+
+      // toastAction swallows errors, so await the request itself to keep the
+      // form open when saving fails
+      await request;
 
       // Close modal only if submission succeeds
       setTitle("");

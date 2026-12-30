@@ -5,6 +5,9 @@ export interface ApiResponse<T> {
   data?: T;
 }
 
+// Fired when the server no longer accepts the login; AuthContext listens for it
+export const SESSION_EXPIRED_EVENT = "boulder:session-expired";
+
 export async function apiRequest<T>(
   url: string,
   options?: RequestInit
@@ -17,6 +20,8 @@ export async function apiRequest<T>(
       ...(options?.headers || {}),
     },
   });
+
+  if (res.status === 401) window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
 
   let json: ApiResponse<T>;
   try {

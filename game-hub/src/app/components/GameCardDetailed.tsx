@@ -1,10 +1,12 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { apiRequest } from "@/helpers/apiRequest";
 import { useAuth } from "@/contexts/AuthContext";
 import { toastAction } from "@/helpers/toastAction";
 import { STATUSES } from "@/constants/statuses";
 import toast from "react-hot-toast";
+import ReviewModal from "./ReviewModal";
+import GamePages from "./GamePages";
 
 interface Game {
   _id: string;
@@ -27,54 +29,141 @@ interface Review {
 export const GameCardDetailed = ({ gameId }: { gameId?: string }) => {
   const { user } = useAuth();
   const [game, setGame] = useState<Game | null>(null);
-  const [reviews, setReviews] = useState<Review[]>([]);
+  const [reviews, setReviews] = useState<Review[] | null>(null); // null until first loaded
+  const [reviewPage, setReviewPage] = useState(1);
+  const [reviewTotalPages, setReviewTotalPages] = useState(1);
+  const [reviewsLoading, setReviewsLoading] = useState(true);
+  const [reviewsVersion, setReviewsVersion] = useState(0); // bumped to force a refetch
+  const reviewsRef = useRef<HTMLDivElement | null>(null);
   const [loading, setLoading] = useState(true);
   const [inLibrary, setInLibrary] = useState<boolean | null>(null);
   const [status, setStatus] = useState<string>("Not Owned");
+  // undefined until we know whether the user has reviewed this game
+  const [ownReview, setOwnReview] = useState<Review | null | undefined>(undefined);
+  const [showReviewModal, setShowReviewModal] = useState(false);
+  const userId = user?.id;
+
+  // Looked up separately because the review list is paginated and may not
+  // include the user's own review
+  const fetchOwnReview = useCallback(async (): Promise<Review | null> => {
+    try {
+      const { reviews } = await apiRequest<{ reviews: Review[] }>(
+        `/api/games/${gameId}/reviews?user=${userId}`
+      );
+      return reviews[0] ?? null;
+    } catch (err) {
+      console.error("Failed to fetch your review:", err);
+      return null;
+    }
+  }, [gameId, userId]);
 
   useEffect(() => {
-  if (!gameId) return;
+    if (!gameId || !userId) return;
+    setOwnReview(undefined);
 
-  const fetchGameAndReviews = async () => {
-    setLoading(true);
-    try {
-      const [{ game }, { reviews }] = await Promise.all([
-        apiRequest<{ game: Game }>(`/api/games/${gameId}`),
-        apiRequest<{ reviews: Review[] }>(`/api/games/${gameId}/reviews`),
-      ]);
-      setGame(game);
-      setReviews(reviews);
+    let stale = false;
+    fetchOwnReview().then((review) => {
+      if (!stale) setOwnReview(review);
+    });
+    return () => {
+      stale = true;
+    };
+  }, [gameId, userId, fetchOwnReview]);
 
-      // If logged in, check if game is in user library and get status
-      if (user) {
-        try {
-          const data = await apiRequest<{ userGame?: { status: string } }>(
-            `/api/users/${user.id}/games/${gameId}`,
-            { method: "GET" }
-          );
-
-          if (data.userGame) {
-            setInLibrary(true);
-            setStatus(data.userGame.status || "Not Owned");
-          } else {
-            setInLibrary(false);
-            setStatus("Not Owned");
-          }
-        } catch {
-          setInLibrary(false);
-          setStatus("Not Owned");
-        }
-      }
-    } catch (err: any) {
-      toast.error(err.message || "Failed to load game data.");
-    } finally {
-      setLoading(false);
-    }
+  const handleReviewSaved = async () => {
+    // Reviews are sorted by last update, so the saved one is now on page 1
+    setReviewPage(1);
+    setReviewsVersion((v) => v + 1);
+    setOwnReview(await fetchOwnReview());
   };
 
-  fetchGameAndReviews();
-}, [gameId, user]);
+  const handleReviewPageChange = (page: number) => {
+    setReviewPage(page);
+    reviewsRef.current?.scrollIntoView({ behavior: "smooth" });
+  };
 
+  // Fetch one page of reviews
+  useEffect(() => {
+    if (!gameId) return;
+
+    // Set once a newer request replaces this one, so a slow response can't
+    // overwrite newer results
+    let stale = false;
+
+    const fetchReviews = async () => {
+      setReviewsLoading(true);
+      try {
+        const data = await apiRequest<{ reviews: Review[]; totalPages: number }>(
+          `/api/games/${gameId}/reviews?page=${reviewPage}`
+        );
+        if (stale) return;
+
+        // Reviews may have been deleted since the page count was loaded
+        if (reviewPage > 1 && reviewPage > data.totalPages) {
+          setReviewPage(Math.max(data.totalPages, 1));
+          return;
+        }
+        setReviews(data.reviews);
+        setReviewTotalPages(data.totalPages);
+      } catch (err) {
+        if (stale) return;
+        console.error("Failed to load reviews:", err);
+        toast.error("Failed to load reviews.");
+      } finally {
+        if (!stale) setReviewsLoading(false);
+      }
+    };
+
+    fetchReviews();
+    return () => {
+      stale = true;
+    };
+  }, [gameId, reviewPage, reviewsVersion]);
+
+  useEffect(() => {
+    if (!gameId) return;
+
+    const fetchGame = async () => {
+      setLoading(true);
+      try {
+        const { game } = await apiRequest<{ game: Game }>(`/api/games/${gameId}`);
+        setGame(game);
+      } catch (err: any) {
+        toast.error(err.message || "Failed to load game data.");
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchGame();
+  }, [gameId]);
+
+  // If logged in, check if game is in user library and get status. Separate from
+  // the game itself, which shouldn't load again once the login is confirmed
+  useEffect(() => {
+    if (!gameId || !userId) return;
+
+    let stale = false;
+    const fetchLibraryStatus = async () => {
+      let libraryStatus: string | undefined;
+      try {
+        const data = await apiRequest<{ userGame?: { status: string } }>(
+          `/api/users/${userId}/games/${gameId}`
+        );
+        libraryStatus = data.userGame?.status;
+      } catch {
+        // The API answers 404 when the game isn't in the library
+      }
+      if (stale) return;
+      setInLibrary(libraryStatus !== undefined);
+      setStatus(libraryStatus ?? "Not Owned");
+    };
+
+    fetchLibraryStatus();
+    return () => {
+      stale = true;
+    };
+  }, [gameId, userId]);
 
   // Handlers
   const handleAdd = async () => {
@@ -178,7 +267,7 @@ export const GameCardDetailed = ({ gameId }: { gameId?: string }) => {
           <p className="text-gray-400 mb-4">
             Released:{" "}
             {game.releaseDate
-              ? new Date(game.releaseDate).toLocaleDateString()
+              ? new Date(game.releaseDate).toLocaleDateString(undefined, { timeZone: "UTC" })
               : "Unknown"}
           </p>
 
@@ -202,7 +291,7 @@ export const GameCardDetailed = ({ gameId }: { gameId?: string }) => {
           {user && (
             <div className="mt-8 flex flex-col sm:flex-row sm:items-center gap-4">
               {/* If not in library → Add button */}
-              {!inLibrary && (
+              {inLibrary === false && (
                 <button
                   onClick={handleAdd}
                   className="bg-boulder-gold text-boulder-dark font-semibold px-4 py-2 rounded-md hover:bg-boulder-accent hover:shadow-lg transition-all cursor-pointer"
@@ -247,13 +336,25 @@ export const GameCardDetailed = ({ gameId }: { gameId?: string }) => {
       {/* Divider */}
       <div className="border-t border-boulder-gold/20 mt-10 mb-8"></div>
 
-      {/* Reviews */}
-      <div>
-        <h2 className="font-display text-2xl mb-4 text-boulder-accent">
-          Reviews
-        </h2>
-        {reviews.length > 0 ? (
-          <ul className="space-y-4">
+      {/* Reviews (scroll margin clears the sticky navbar) */}
+      <div ref={reviewsRef} className="scroll-mt-24">
+        <div className="flex flex-wrap justify-between items-center gap-4 mb-4">
+          <h2 className="font-display text-2xl text-boulder-accent">Reviews</h2>
+          {user && ownReview !== undefined && (
+            <button
+              onClick={() => setShowReviewModal(true)}
+              className="bg-boulder-gold text-boulder-dark font-semibold px-4 py-2 rounded-md hover:bg-boulder-accent hover:shadow-lg transition-all cursor-pointer"
+            >
+              {ownReview ? "Edit Your Review" : "Write a Review"}
+            </button>
+          )}
+        </div>
+        {!reviews ? (
+          <p className="text-gray-400 italic">
+            {reviewsLoading ? "Loading reviews..." : "Reviews couldn't be loaded."}
+          </p>
+        ) : reviews.length > 0 ? (
+          <ul className={`space-y-4 transition-opacity ${reviewsLoading ? "opacity-50" : ""}`}>
             {reviews.map((r) => (
               <li
                 key={r._id}
@@ -277,7 +378,29 @@ export const GameCardDetailed = ({ gameId }: { gameId?: string }) => {
             No reviews yet. Be the first to review this game!
           </p>
         )}
+        {reviewTotalPages > 1 && (
+          <GamePages
+            page={reviewPage}
+            totalPages={reviewTotalPages}
+            setPage={handleReviewPageChange}
+          />
+        )}
       </div>
+
+      {/* Not tied to user, so an expired session doesn't discard a half-written review */}
+      {showReviewModal && (
+        <ReviewModal
+          gameId={game._id}
+          reviewId={ownReview?._id}
+          existingReview={
+            ownReview
+              ? { title: ownReview.title, body: ownReview.reviewBody, rating: ownReview.rating }
+              : null
+          }
+          onClose={() => setShowReviewModal(false)}
+          onSuccess={handleReviewSaved}
+        />
+      )}
     </div>
   );
 }

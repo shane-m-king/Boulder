@@ -4,6 +4,7 @@ import { POST as registerPOST } from "@/app/api/auth/register/route";
 import connect from "@/dbConfig/dbConfig";
 import User from "@/models/userModel";
 import RateLimit from "@/models/rateLimitModel";
+import bcryptjs from "bcryptjs";
 import mongoose from "mongoose";
 
 const makePostRequest = (url: string, body: any) =>
@@ -113,5 +114,16 @@ describe("/api/auth/login Route", () => {
     expect(res.status).toBe(401);
     expect(data.success).toBe(false);
     expect(data.error).toBe("Invalid username or password");
+  });
+
+  it("does the same password work whether or not the username exists", async () => {
+    const compare = jest.spyOn(bcryptjs, "compare");
+    const res = await loginPOST(
+      makePostRequest("http://localhost:3000/api/auth/login", { username: "ghost", password: "whatever" })
+    );
+
+    expect(res.status).toBe(401);
+    expect(compare).toHaveBeenCalledTimes(1);
+    compare.mockRestore();
   });
 });

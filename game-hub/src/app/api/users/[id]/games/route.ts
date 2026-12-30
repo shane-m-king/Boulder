@@ -10,6 +10,7 @@ import { escapeRegex } from "@/helpers/escapeRegex";
 import { getPagination } from "@/helpers/pagination";
 import { STATUSES, Status } from "@/constants/statuses";
 import { parseJsonBody } from "@/helpers/parseJsonBody";
+import { isDuplicateKeyError } from "@/helpers/isDuplicateKeyError";
 
 interface Params {
   id: string;
@@ -221,6 +222,13 @@ export const POST = async (request: NextRequest, context: { params: Promise<Para
       }
     }, { status: 201 });
   } catch (error: any) {
+    // Two identical requests at once can both pass the check above
+    if (isDuplicateKeyError(error)) {
+      return NextResponse.json(
+        { success: false, error: "Game already added to user profile" },
+        { status: 409 }
+      );
+    }
     console.error("Error adding game to user profile: ", error);
     return NextResponse.json(
       { success: false, error: "Failed to add game" },

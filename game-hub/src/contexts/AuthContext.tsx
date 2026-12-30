@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { SESSION_EXPIRED_EVENT } from "@/helpers/apiRequest";
 import { formatRetryAfter } from "@/helpers/retryAfter";
 
 interface User {
@@ -56,6 +57,13 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
     loadUser();
   }, [fetchUser]);
+
+  // Stop showing the user as logged in once the server rejects their session
+  useEffect(() => {
+    const handleExpired = () => setUser(null);
+    window.addEventListener(SESSION_EXPIRED_EVENT, handleExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, handleExpired);
+  }, []);
 
 // Login
 const login = async (username: string, password: string) => {

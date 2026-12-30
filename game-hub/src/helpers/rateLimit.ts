@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import RateLimit from "@/models/rateLimitModel";
+import { isDuplicateKeyError } from "@/helpers/isDuplicateKeyError";
 
 // Fine-grained policy: 5 attempts per 15 minutes. For login this is keyed by
 // IP+username so users behind a shared IP don't pool attempts, and a success
@@ -28,6 +29,42 @@ export const getClientIp = (request: NextRequest): string => {
   return request.headers.get("x-real-ip") || "unknown";
 };
 
+// Counts one attempt in a single atomic update: it continues an active window or
+// starts a new one. As separate steps, simultaneous requests could each see no
+// active window and reset the count, letting all of them through
+const countAttempt = async (key: string, now: number, windowMs: number) => {
+  const windowActive = { $gt: ["$expiresAt", new Date(now)] };
+  const update = () =>
+    RateLimit.findOneAndUpdate(
+      { key },
+      [
+        {
+          $set: {
+            count: { $cond: [windowActive, { $add: ["$count", 1] }, 1] },
+            expiresAt: { $cond: [windowActive, "$expiresAt", new Date(now + windowMs)] },
+          },
+        },
+      ],
+      { new: true, upsert: true, updatePipeline: true }
+    );
+
+  try {
+    return await update();
+  } catch (error) {
+    // Another request created the record first, so it now exists to be updated
+    if (isDuplicateKeyError(error)) return update();
+    throw error;
+  }
+};
+
+export const resetRateLimit = async (key: string): Promise<void> => {
+  try {
+    await RateLimit.deleteOne({ key });
+  } catch (error) {
+    console.error("Rate limit reset failed: ", error);
+  }
+};
+
 // Fixed-window counter backed by MongoDB so it works across serverless
 // instances. Fails open: a limiter error must never lock out real users.
 export const checkRateLimit = async (
@@ -37,21 +74,7 @@ export const checkRateLimit = async (
   const now = Date.now();
 
   try {
-    // Increment within an active (unexpired) window
-    let doc = await RateLimit.findOneAndUpdate(
-      { key, expiresAt: { $gt: new Date(now) } },
-      { $inc: { count: 1 } },
-      { new: true }
-    );
-
-    // No active window: start a fresh one (also resets an expired record)
-    if (!doc) {
-      doc = await RateLimit.findOneAndUpdate(
-        { key },
-        { $set: { count: 1, expiresAt: new Date(now + windowMs) } },
-        { new: true, upsert: true }
-      );
-    }
+    const doc = await countAttempt(key, now, windowMs);
 
     const retryAfter = Math.max(
       0,

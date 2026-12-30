@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import bcryptjs from "bcryptjs";
 import { z } from "zod";
 import { parseJsonBody } from "@/helpers/parseJsonBody";
+import { isDuplicateKeyError } from "@/helpers/isDuplicateKeyError";
 import { checkRateLimit, getClientIp, AUTH_RATE_LIMIT } from "@/helpers/rateLimit";
 
 // Zod schema for request body
@@ -75,6 +76,11 @@ export const POST = async (request: NextRequest) => {
       const errors = error.issues.map(issue => issue.message).join("\n");
       console.error("Error registering user: ", errors);
       return NextResponse.json({ success: false, error: errors }, { status: 400 });
+    }
+    // Two identical registrations at once can both pass the checks above
+    if (isDuplicateKeyError(error)) {
+      const message = error.keyPattern?.email ? "Email already in use" : "Username already exists";
+      return NextResponse.json({ success: false, error: message }, { status: 400 });
     }
     console.error("Error registering user: ", error);
     return NextResponse.json({ success: false, error: "Failed to register user" }, { status: 500 });

@@ -9,7 +9,7 @@ export const GamePage = async({ params }: GamePageProps) => {
 
   return (
     <section className="min-h-[calc(100vh-4rem)] bg-boulder-dark text-foreground">
-      <GameCardDetailed gameId={id} />
+      <GameCardDetailed key={id} gameId={id} />
     </section>
   );
 }

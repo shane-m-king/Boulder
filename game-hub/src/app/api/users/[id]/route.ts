@@ -6,6 +6,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { verifyUser } from "@/helpers/verifyUser";
 import { invalidId } from "@/helpers/invalidId";
 import { parseJsonBody } from "@/helpers/parseJsonBody";
+import { isDuplicateKeyError } from "@/helpers/isDuplicateKeyError";
 
 interface Params {
   id: string;
@@ -163,6 +164,13 @@ export const PATCH = async (request: NextRequest, context: { params: Promise<Par
       },
     }, { status: 200 });
   } catch (error: any) {
+    // Someone else can take the username between the check above and the update
+    if (isDuplicateKeyError(error)) {
+      return NextResponse.json(
+        { success: false, error: "Username already exists" },
+        { status: 400 }
+      );
+    }
     console.error("Error updating user: ", error);
     return NextResponse.json(
       { success: false, error: "Failed to update user" },

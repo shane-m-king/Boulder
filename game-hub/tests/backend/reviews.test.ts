@@ -287,4 +287,15 @@ describe("/api/reviews Route", () => {
     expect(res.status).toBe(400);
     expect(data.error).toBe("Invalid JSON body");
   });
+
+  it("rejects the second of two simultaneous reviews with 409", async () => {
+    await Review.init(); // the unique index must exist
+    await Review.deleteMany({});
+    const body = { game: testGame._id.toString(), rating: 5, title: "Twice", reviewBody: "Body" };
+    const results = await Promise.all(
+      [1, 2].map(() => POST(makeRequest("http://localhost:3000/api/reviews", "POST", body, token)))
+    );
+
+    expect(results.map((res) => res.status).sort()).toEqual([201, 409]);
+  });
 });

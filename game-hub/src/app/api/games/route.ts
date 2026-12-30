@@ -3,6 +3,7 @@ import Game from "@/models/gameModel";
 import { NextRequest, NextResponse } from "next/server";
 import { escapeRegex } from "@/helpers/escapeRegex";
 import { getPagination } from "@/helpers/pagination";
+import { POPULARITY_ORDER, searchGames } from "@/helpers/searchGames";
 
 export const GET = async (request: NextRequest) => {
   try {
@@ -24,74 +25,29 @@ export const GET = async (request: NextRequest) => {
       match.genres = genre;
     }
 
+    // Platform is free text. There are only a few hundred platform names, so
+    // find the matching ones first and let MongoDB look those up by index
     if (platform) {
-      match.platforms = { $regex: escapeRegex(platform), $options: "i" };
+      const platformRegex = new RegExp(escapeRegex(platform), "i");
+      const platformNames: string[] = await Game.distinct("platforms");
+      match.platforms = { $in: platformNames.filter((name) => platformRegex.test(name)) };
     }
 
-    // Build search regex only once
-    const searchRegex = search ? new RegExp(escapeRegex(search), "i") : null;
+    // The page and the total are separate queries: combined in one $facet,
+    // MongoDB has to load every matching game to return a single page
+    const listGames = async () => {
+      const [games, total] = await Promise.all([
+        Game.find(match).sort(POPULARITY_ORDER).skip(skip).limit(limit).lean(),
+        Object.keys(match).length > 0
+          ? Game.countDocuments(match)
+          : Game.estimatedDocumentCount(),
+      ]);
+      return { games, total };
+    };
 
-    // ---- AGGREGATION PIPELINE ----
-    const pipeline: any[] = [];
-
-    // Apply filters
-    pipeline.push({ $match: match });
-
-    // If search is active, add scoring
-    if (search) {
-      pipeline.push({
-        $match: { title: searchRegex }
-      });
-
-      pipeline.push({
-        $addFields: {
-          priority: {
-            $switch: {
-              branches: [
-                {
-                  case: { $eq: [{ $toLower: "$title" }, search.toLowerCase()] },
-                  then: 0,
-                },
-                {
-                  case: {
-                    $regexMatch: {
-                      input: "$title",
-                      regex: new RegExp(`^${escapeRegex(search)}`, "i"),
-                    },
-                  },
-                  then: 1,
-                },
-              ],
-              default: 2,
-            },
-          },
-        },
-      });
-
-      // Best sort: priority → ratingCount → title
-      pipeline.push({
-        $sort: {
-          priority: 1,
-          IGDBratingCount: -1,
-          title: 1,
-        },
-      });
-    } else {
-      // If no search, default sort by popularity or title
-      pipeline.push({ $sort: { IGDBratingCount: -1, title: 1 } });
-    }
-
-    // Page slice and total count in a single round trip
-    pipeline.push({
-      $facet: {
-        games: [{ $skip: skip }, { $limit: limit }],
-        totalCount: [{ $count: "count" }],
-      },
-    });
-
-    const [result] = await Game.aggregate(pipeline);
-    const games = result.games;
-    const totalGames = result.totalCount[0]?.count ?? 0;
+    const { games, total: totalGames } = search
+      ? await searchGames(search, match, { skip, limit })
+      : await listGames();
     const totalPages = Math.ceil(totalGames / limit);
 
     return NextResponse.json(

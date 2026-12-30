@@ -361,4 +361,24 @@ describe("/api/users/[id]/games Route", () => {
 
     expect(res.status).toBe(400);
   });
+
+  it("rejects the second of two simultaneous adds with 409", async () => {
+    await UserGame.init(); // the unique index must exist
+    await UserGame.deleteMany({ user: testUser._id });
+    const results = await Promise.all(
+      [1, 2].map(() =>
+        POST(
+          makeRequest(
+            `http://localhost:3000/api/users/${testUser._id}/games`,
+            "POST",
+            { game: testGames[0]._id.toString() },
+            token
+          ),
+          { params: Promise.resolve({ id: testUser._id.toString() }) }
+        )
+      )
+    );
+
+    expect(results.map((res) => res.status).sort()).toEqual([201, 409]);
+  });
 });

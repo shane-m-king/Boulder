@@ -144,4 +144,12 @@ describe("/api/auth/register Route", () => {
     const res = await POST(req);
     expect(res.status).toBe(400);
   });
+
+  it("rejects the second of two simultaneous registrations cleanly", async () => {
+    await User.init(); // the unique indexes must exist
+    const body = { email: "twice@example.com", username: "twice", password: "password123" };
+    const results = await Promise.all([1, 2].map(() => POST(makePostRequest(body))));
+
+    expect(results.map((res) => res.status).sort()).toEqual([201, 400]);
+  });
 });
