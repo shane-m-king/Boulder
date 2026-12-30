@@ -1,4 +1,6 @@
 import Game from "../models/gameModel";
+import Review from "../models/reviewModel";
+import UserGame from "../models/userGameModel";
 import SyncState from "../models/syncStateModel";
 import {
   SIGNALS,
@@ -16,6 +18,7 @@ const REQUEST_TIMEOUT_MS = 30_000;
 const MAX_ATTEMPTS = 5;
 const SYNC_KEY = "igdb-games";
 const SCORE_BATCH_SIZE = 1000;
+const MAX_REMOVED_SHARE = 0.02; // of all games, in one cleanup
 
 // Ranked below main games. Remakes, remasters and ports count as main games
 const SECONDARY_TYPES = new Set([
@@ -244,6 +247,53 @@ export const refreshScores = async (trending: Trending) => {
   }
   await save();
   return updated;
+};
+
+// Removes games IGDB has deleted or no longer has a release date for. Only valid
+// after a full import: importing sets updatedAt, so older games weren't in it
+export const removeDelistedGames = async (importStartedAt: Date) => {
+  const missing: { _id: unknown; IGDBid: number }[] = await Game.find({
+    IGDBid: { $type: "number" },
+    updatedAt: { $lt: importStartedAt },
+  })
+    .select("IGDBid")
+    .lean();
+  if (missing.length === 0) return { removed: 0, kept: 0 };
+
+  // More likely a problem with the import or IGDB than a real clear-out
+  const limit = Math.floor((await Game.estimatedDocumentCount()) * MAX_REMOVED_SHARE);
+  if (missing.length > limit) {
+    throw new Error(
+      `${missing.length} games look delisted, more than the safety limit of ${limit}. Nothing was removed.`
+    );
+  }
+
+  // Ask about each one directly, in case the import missed any
+  const query = await connectToIgdb();
+  const listed = new Set<number>();
+  for (let i = 0; i < missing.length; i += PAGE_SIZE) {
+    const ids = missing.slice(i, i + PAGE_SIZE).map((game) => game.IGDBid);
+    const found: { id: number }[] = await query(
+      "games",
+      `fields id; where id = (${ids.join(",")}) & first_release_date != null; limit ${PAGE_SIZE};`
+    );
+    found.forEach(({ id }) => listed.add(id));
+  }
+  const delisted = missing.filter((game) => !listed.has(game.IGDBid)).map((game) => game._id);
+
+  // Never take away a game someone has in their library or has reviewed
+  const inUse = (
+    await Promise.all([
+      UserGame.distinct("game", { game: { $in: delisted } }),
+      Review.distinct("game", { game: { $in: delisted } }),
+    ])
+  ).flat();
+  const keep = new Set(inUse.map(String));
+
+  const { deletedCount } = await Game.deleteMany({
+    _id: { $in: delisted.filter((id) => !keep.has(String(id))) },
+  });
+  return { removed: deletedCount, kept: keep.size };
 };
 
 export const getLastSync = async (): Promise<Date | null> =>

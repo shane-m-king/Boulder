@@ -125,6 +125,23 @@ describe("/api/users/[id]/games Route", () => {
     expect(data.data.total).toBe(3);
   });
 
+  it("leaves out the fields used only for searching and ranking", async () => {
+    await Game.updateMany(
+      { _id: { $in: testGames.map((g) => g._id) } },
+      { nicknames: ["x"], searchTerms: ["x"], isSecondary: false, browseScore: 1, searchScore: 1 }
+    );
+    const res = await GET(
+      makeRequest(`http://localhost:3000/api/users/${testUser._id}/games`, "GET", undefined, token),
+      { params: Promise.resolve({ id: testUser._id.toString() }) }
+    );
+    const { game } = (await res.json()).data.userGames[0];
+
+    expect(game.title).toBeDefined();
+    for (const field of ["nicknames", "searchTerms", "isSecondary", "browseScore", "searchScore"]) {
+      expect(game).not.toHaveProperty(field);
+    }
+  });
+
   it("applies pagination correctly", async () => {
     const req = makeRequest(
       `http://localhost:3000/api/users/${testUser._id}/games?page=2&limit=2`,

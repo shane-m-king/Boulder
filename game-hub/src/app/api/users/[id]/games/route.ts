@@ -81,8 +81,12 @@ export const GET = async (request: NextRequest, context: { params: Promise<Param
       });
     }
 
-    // Mirror populate("game", "-__v -createdAt -updatedAt")
-    pipeline.push({ $unset: ["game.__v", "game.createdAt", "game.updatedAt"] });
+    // Mirror populate("game", "-__v -createdAt -updatedAt"), which also leaves
+    // out the fields the model hides
+    const hiddenFields = ["nicknames", "searchTerms", "isSecondary", "browseScore", "searchScore"];
+    pipeline.push({
+      $unset: ["__v", "createdAt", "updatedAt", ...hiddenFields].map((field) => `game.${field}`),
+    });
 
     // Notes are private to the library owner
     if (userData.id !== params.id) {

@@ -1,7 +1,9 @@
 import connect from "@/dbConfig/dbConfig";
-import { getLastSync, getTrending, igdbIdFilter, importGames, refreshScores, saveLastSync, upsertGames } from "@/helpers/igdb";
+import { getLastSync, getTrending, igdbIdFilter, importGames, refreshScores, removeDelistedGames, saveLastSync, upsertGames } from "@/helpers/igdb";
 import Game from "@/models/gameModel";
+import Review from "@/models/reviewModel";
 import SyncState from "@/models/syncStateModel";
+import UserGame from "@/models/userGameModel";
 import mongoose from "mongoose";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -151,6 +153,56 @@ describe("IGDB import", () => {
     it("fails rather than scoring without a list", async () => {
       fetchMock.mockResolvedValueOnce(json([]));
       await expect(getTrending()).rejects.toThrow("no data");
+    });
+  });
+
+  describe("removing delisted games", () => {
+    const importStartedAt = new Date("2026-06-01");
+    const ids = async () => (await Game.find().sort({ IGDBid: 1 }).lean()).map((g) => g.IGDBid);
+    // 200 current games and a few the import didn't touch
+    const setUp = async (untouched: number[]) => {
+      await upsertGames(Array.from({ length: 200 }, (_, i) => igdbGame(1000 + i)));
+      await upsertGames(untouched.map((id) => igdbGame(id)));
+      await Game.updateMany(
+        { IGDBid: { $in: untouched } },
+        { $set: { updatedAt: new Date("2026-01-01") } },
+        { timestamps: false }
+      );
+    };
+    const remaining = async () => (await ids()).filter((id) => id < 1000);
+
+    afterEach(() => Promise.all([UserGame.deleteMany({}), Review.deleteMany({})]));
+
+    it("removes them, except games IGDB still lists or people use", async () => {
+      await setUp([1, 2, 3, 4]);
+      const user = new mongoose.Types.ObjectId();
+      const [saved, reviewed] = await Promise.all([3, 4].map((id) => Game.findOne({ IGDBid: id })));
+      await UserGame.collection.insertOne({ user, game: saved._id });
+      await Review.collection.insertOne({ user, game: reviewed._id });
+      fetchMock.mockResolvedValueOnce(json([{ id: 2 }]));
+
+      expect(await removeDelistedGames(importStartedAt)).toEqual({ removed: 1, kept: 2 });
+      expect(await remaining()).toEqual([2, 3, 4]);
+      expect(await Game.countDocuments()).toBe(203);
+    });
+
+    it("removes nothing when suspiciously many are missing", async () => {
+      await setUp([1, 2, 3, 4, 5]);
+      await expect(removeDelistedGames(importStartedAt)).rejects.toThrow("safety limit");
+      expect(await remaining()).toHaveLength(5);
+    });
+
+    it("removes nothing when IGDB can't confirm", async () => {
+      await setUp([1]);
+      fetchMock.mockResolvedValueOnce(json({}, 400));
+      await expect(removeDelistedGames(importStartedAt)).rejects.toThrow("400");
+      expect(await remaining()).toEqual([1]);
+    });
+
+    it("sees re-imported games as current, even if nothing changed", async () => {
+      await setUp([1]);
+      await upsertGames([igdbGame(1)]);
+      expect(await removeDelistedGames(importStartedAt)).toEqual({ removed: 0, kept: 0 });
     });
   });
 
