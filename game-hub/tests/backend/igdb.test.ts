@@ -1,5 +1,5 @@
 import connect from "@/dbConfig/dbConfig";
-import { getLastSync, igdbIdFilter, importGames, saveLastSync, upsertGames } from "@/helpers/igdb";
+import { getLastSync, getTrending, igdbIdFilter, importGames, refreshScores, saveLastSync, upsertGames } from "@/helpers/igdb";
 import Game from "@/models/gameModel";
 import SyncState from "@/models/syncStateModel";
 import mongoose from "mongoose";
@@ -87,6 +87,71 @@ describe("IGDB import", () => {
     expect(after.title).toBe("Renamed");
     expect(after.IGDBratingCount).toBe(12);
     expect(await Game.countDocuments()).toBe(1);
+  });
+
+  it("stores nicknames and marks editions and add-ons", async () => {
+    await upsertGames([
+      igdbGame(1, { name: "Grand Theft Auto V", alternative_names: [{ name: "GTA 5" }, { name: "GTA V" }] }),
+      igdbGame(2, { game_type: { type: "Mod" } }),
+      igdbGame(3, { version_parent: 1 }),
+      igdbGame(4, { game_type: { type: "Remake" } }),
+    ]);
+    const games = await Game.find().sort({ IGDBid: 1 }).select("nicknames searchTerms isSecondary").lean();
+
+    expect(games[0].nicknames).toEqual(["gta 5"]);
+    expect(games[0].searchTerms).toEqual(expect.arrayContaining(["grand", "theft", "auto", "5", "gta"]));
+    expect(games.map((g) => g.isSecondary)).toEqual([false, true, true, false]);
+  });
+
+  describe("popularity scores", () => {
+    const daysAgo = (days: number) => Math.floor(Date.now() / 1000) - days * 86400;
+    const order = async () =>
+      (await Game.find().sort({ browseScore: -1 }).lean()).map((g) => g.IGDBid);
+
+    it("puts new and trending games first when browsing", async () => {
+      const old = { total_rating_count: 450, first_release_date: daysAgo(4000) };
+      const newHit = { total_rating_count: 450, hypes: 1500, first_release_date: daysAgo(40) };
+      const games = [
+        igdbGame(1, { ...old, total_rating_count: 6000 }), // classic
+        igdbGame(2, newHit),
+        igdbGame(3, old),
+        igdbGame(4, old), // trending again
+        igdbGame(5, { ...newHit, version_parent: 2 }), // special edition
+      ];
+      await upsertGames(games, new Map([[2, 0.8], [4, 0.4]]));
+
+      const browse = await order();
+      expect(browse[0]).toBe(2);
+      expect(browse.indexOf(4)).toBeLessThan(browse.indexOf(3));
+      expect(browse.indexOf(2)).toBeLessThan(browse.indexOf(5));
+    });
+
+    it("rescores only the games whose popularity moved", async () => {
+      const old = { first_release_date: daysAgo(4000) };
+      await upsertGames([igdbGame(1, old), igdbGame(2, old), igdbGame(3, old)], new Map([[2, 0.5]]));
+      const before = await Game.findOne({ IGDBid: 1 });
+
+      const trending = new Map([[1, 0.5]]);
+      expect(await refreshScores(trending)).toBe(2);
+      expect((await order())[0]).toBe(1);
+      expect((await Game.findOne({ IGDBid: 1 })).updatedAt).toEqual(before.updatedAt);
+      expect(await refreshScores(trending)).toBe(0);
+    });
+
+    it("combines IGDB's popularity lists", async () => {
+      for (const ids of [[7, 8], [7], [7], [7], [9]]) {
+        fetchMock.mockResolvedValueOnce(json(ids.map((game_id) => ({ game_id }))));
+      }
+      const trending = await getTrending();
+      expect(trending.get(7)).toBeGreaterThan(0.8);
+      expect(trending.get(7)).toBeGreaterThan(trending.get(8)!);
+      expect(trending.get(9)).toBeLessThan(0.1); // on one list only
+    });
+
+    it("fails rather than scoring without a list", async () => {
+      fetchMock.mockResolvedValueOnce(json([]));
+      await expect(getTrending()).rejects.toThrow("no data");
+    });
   });
 
   it("looks games up through the IGDBid index", async () => {

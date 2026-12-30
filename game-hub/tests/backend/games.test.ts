@@ -2,9 +2,21 @@ import { NextRequest } from "next/server";
 import { GET } from "@/app/api/games/route";
 import connect from "@/dbConfig/dbConfig";
 import Game from "@/models/gameModel";
+import { buildSearchTerms, normalizeName, scoreGame } from "@/helpers/gameRanking";
 import mongoose from "mongoose";
 
 const makeGetRequest = (url: string) => new NextRequest(url);
+
+// Adds what the IGDB sync works out for each game
+const synced = <T extends { title: string; releaseDate: Date }>(game: T, nicknames: string[] = []) => {
+  const names = nicknames.map(normalizeName);
+  return {
+    ...game,
+    nicknames: names,
+    searchTerms: buildSearchTerms([game.title, ...nicknames]),
+    ...scoreGame(game),
+  };
+};
 
 describe("/api/games Route", () => {
   
@@ -41,7 +53,7 @@ describe("/api/games Route", () => {
         IGDBid: 3,
         releaseDate: new Date("2014-03-11"),
       },
-    ]);
+    ].map((game) => synced(game)));
   });
 
   afterAll(async () => {
@@ -102,7 +114,7 @@ describe("/api/games Route", () => {
     };
 
     beforeAll(async () => {
-      const game = (title: string, IGDBratingCount: number, genre: string, platform: string) => ({
+      const game = (title: string, IGDBratingCount: number, genre: string, platform: string) => synced({
         title,
         IGDBratingCount,
         genres: [genre],
@@ -116,24 +128,23 @@ describe("/api/games Route", () => {
       ]);
     });
 
-    it("ranks exact titles first, then prefixes, then popularity", async () => {
-      expect((await get("search=qzx")).titles).toEqual(["Qzx", "Qzx Racing", "The Qzx Saga"]);
+    it("ranks a popular game above an unknown one with the exact title", async () => {
+      expect((await get("search=qzx")).titles).toEqual(["The Qzx Saga", "Qzx Racing", "Qzx"]);
     });
 
-    // One- and two-letter searches use a different query
-    it("ranks short searches the same way, across pages", async () => {
-      await Game.create({
+    it("ranks unfinished words, across pages", async () => {
+      await Game.create(synced({
         title: "Qz", genres: ["Qzx Genre"], platforms: ["PC"], releaseDate: new Date("2020-01-01"),
-      });
-      const expected = ["Qz", "Qzx Racing", "Qzx", "The Qzx Saga"];
+      }));
+      const expected = ["The Qzx Saga", "Qz", "Qzx Racing", "Qzx"];
 
       expect(await get("search=qz")).toMatchObject({ titles: expected, total: 4 });
       const paged = [];
       for (const page of [1, 2, 3, 4]) paged.push(...(await get(`search=qz&limit=1&page=${page}`)).titles);
       expect(paged).toEqual(expected);
-      expect((await get("search=qz&limit=3&page=2")).titles).toEqual(["The Qzx Saga"]);
+      expect((await get("search=qz&limit=3&page=2")).titles).toEqual(["Qzx"]);
       expect(await get("search=qz&platform=station")).toMatchObject({
-        titles: ["Qzx Racing", "The Qzx Saga"], total: 2,
+        titles: ["The Qzx Saga", "Qzx Racing"], total: 2,
       });
       await Game.deleteOne({ title: "Qz" });
     });
@@ -156,7 +167,81 @@ describe("/api/games Route", () => {
 
     it("combines filters and counts every match, not just the page", async () => {
       const data = await get("search=qzx&platform=station&genre=Qzx Genre&limit=1&page=2");
-      expect(data).toMatchObject({ titles: ["The Qzx Saga"], total: 2, totalPages: 2 });
+      expect(data).toMatchObject({ titles: ["Qzx Racing"], total: 2, totalPages: 2 });
+    });
+
+    it("doesn't send the search fields to the browser", async () => {
+      const { games } = await get("search=qzx");
+      for (const field of ["searchTerms", "nicknames", "browseScore", "searchScore"]) {
+        expect(games[0]).not.toHaveProperty(field);
+      }
     });
   });
+
+  describe("forgiving search", () => {
+    const titles = async (search: string) => {
+      const res = await GET(
+        makeGetRequest(`http://localhost:3000/api/games?search=${encodeURIComponent(search)}`)
+      );
+      return (await res.json()).data.games.map((g: { title: string }) => g.title);
+    };
+
+    beforeAll(async () => {
+      const game = (title: string, nicknames: string[] = []) =>
+        synced({ title, genres: ["Zz"], platforms: ["PC"], releaseDate: new Date("2020-01-01") }, nicknames);
+      await Game.create([
+        game("Zorblax's Gate III", ["ZG3"]),
+        game("Zpider-Man & Friends"),
+        game("Zokémon Red"),
+        game("ZtarCraft"),
+        game("Zalorant V"),
+        game("Forzori"),
+        game("Z.H.A.D.O.W."),
+      ]);
+    });
+
+    it.each([
+      ["zorblaxs gate", "Zorblax's Gate III"],
+      ["Zorblax’s Gate 3", "Zorblax's Gate III"],
+      ["gate zorblax", "Zorblax's Gate III"],
+      ["zg3", "Zorblax's Gate III"],
+      ["zpiderman", "Zpider-Man & Friends"],
+      ["zpider man and friends", "Zpider-Man & Friends"],
+      ["zhadow", "Z.H.A.D.O.W."],
+      ["zalorantv", "Zalorant V"],
+      ["zokemon", "Zokémon Red"],
+      ["ztar craft", "ZtarCraft"],
+      ["zalorant 5", "Zalorant V"],
+      ["zalorant v", "Zalorant V"],
+    ])("finds %s", async (search, title) => {
+      expect(await titles(search)).toEqual([title]);
+    });
+
+    it("doesn't match the middle of a word", async () => {
+      expect(await titles("zori")).toEqual([]);
+    });
+  });
+
+  it("lists every match once when there are more than it ranks", async () => {
+    await Game.insertMany(
+      Array.from({ length: 1010 }, (_, i) =>
+        synced({
+          title: `Wqk ${i}`, IGDBratingCount: i, genres: ["Zz"], platforms: ["PC"],
+          releaseDate: new Date("2020-01-01"),
+        })
+      )
+    );
+    const seen: string[] = [];
+    let total = 0;
+    for (let page = 1; page <= 15; page++) {
+      const res = await GET(makeGetRequest(`http://localhost:3000/api/games?search=wqk&limit=70&page=${page}`));
+      const { data } = await res.json();
+      total = data.total;
+      seen.push(...data.games.map((g: { title: string }) => g.title));
+      if (page >= data.totalPages) break;
+    }
+    expect(total).toBe(1010);
+    expect(seen).toHaveLength(1010);
+    expect(new Set(seen).size).toBe(1010);
+  }, 30_000);
 });

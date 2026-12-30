@@ -5,7 +5,7 @@ import mongoose from "mongoose";
 import * as dotenv from "dotenv";
 import * as fs from "fs";
 import connect from "../dbConfig/dbConfig";
-import { importGames, saveLastSync } from "../helpers/igdb";
+import { getTrending, importGames, refreshScores, saveLastSync } from "../helpers/igdb";
 
 dotenv.config({ path: ".env.local", quiet: true });
 
@@ -21,8 +21,10 @@ const seedGames = async () => {
     if (afterId) console.log(`Resuming after IGDB id ${afterId}`);
 
     await connect();
+    const trending = await getTrending();
 
     const { processed, added } = await importGames({
+      trending,
       afterId,
       onPage: ({ lastId, processed, total }) => {
         fs.writeFileSync(PROGRESS_FILE, JSON.stringify({ lastId, startedAt }));
@@ -33,6 +35,8 @@ const seedGames = async () => {
     // The incremental sync continues from when this seed began
     await saveLastSync(startedAt);
     fs.rmSync(PROGRESS_FILE, { force: true });
+    console.log("Updating popularity scores...");
+    console.log(`${await refreshScores(trending)} scores updated`);
     console.log(`Seed complete: ${processed} games processed, ${added} new`);
   } catch (error) {
     console.error("Error seeding games:", error);

@@ -1,11 +1,26 @@
 import Game from "../models/gameModel";
 import SyncState from "../models/syncStateModel";
+import {
+  SIGNALS,
+  SIGNAL_SIZE,
+  buildSearchTerms,
+  combineSignals,
+  normalizeName,
+  scoreGame,
+  type ScorableGame,
+} from "./gameRanking";
 
 const PAGE_SIZE = 500; // IGDB's maximum per request
 const REQUEST_DELAY_MS = 300; // stays under IGDB's limit of 4 requests per second
 const REQUEST_TIMEOUT_MS = 30_000;
 const MAX_ATTEMPTS = 5;
 const SYNC_KEY = "igdb-games";
+const SCORE_BATCH_SIZE = 1000;
+
+// Ranked below main games. Remakes, remasters and ports count as main games
+const SECONDARY_TYPES = new Set([
+  "Mod", "DLC", "Expansion", "Bundle", "Pack / Addon", "Update", "Fork", "Season",
+]);
 
 export interface IgdbGame {
   id: number;
@@ -19,6 +34,9 @@ export interface IgdbGame {
   total_rating?: number;
   total_rating_count?: number;
   hypes?: number;
+  alternative_names?: { name?: string }[];
+  game_type?: { type?: string };
+  version_parent?: number; // set on special editions
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -66,6 +84,21 @@ const getAccessToken = async (): Promise<string> => {
   return (await res.json()).access_token;
 };
 
+const buildSearchFields = (game: IgdbGame) => {
+  const title = normalizeName(game.name ?? "");
+  const nicknames = new Set(game.alternative_names?.map(({ name }) => normalizeName(name ?? "")));
+  nicknames.delete("");
+  nicknames.delete(title);
+  return {
+    nicknames: [...nicknames],
+    searchTerms: buildSearchTerms([
+      game.name ?? "",
+      ...(game.alternative_names ?? []).map(({ name }) => name ?? ""),
+    ]),
+    isSecondary: !!game.version_parent || SECONDARY_TYPES.has(game.game_type?.type ?? ""),
+  };
+};
+
 export const formatGame = (game: IgdbGame) => ({
   title: game.name?.trim() || "Untitled",
   summary: game.summary?.trim() || "No summary available.",
@@ -77,38 +110,38 @@ export const formatGame = (game: IgdbGame) => ({
   IGDBtotalRating: game.total_rating ?? null,
   IGDBratingCount: game.total_rating_count ?? null,
   IGDBhypes: game.hypes ?? null,
+  ...buildSearchFields(game),
 });
 
 // $type repeats the partial index's condition; without it MongoDB can't use the
 // index and scans the whole collection for each game
 export const igdbIdFilter = (id: number) => ({ IGDBid: { $eq: id, $type: "number" as const } });
 
+// How popular games are right now, 0-1 by IGDB id
+type Trending = Map<number, number>;
+
 // Matching on IGDBid keeps each game's _id, so libraries and reviews stay linked
-export const upsertGames = (games: IgdbGame[]) =>
+export const upsertGames = (games: IgdbGame[], trending: Trending = new Map()) =>
   Game.bulkWrite(
-    games.map((game) => ({
-      updateOne: {
-        filter: igdbIdFilter(game.id),
-        update: { $set: { ...formatGame(game), IGDBid: game.id } },
-        upsert: true,
-      },
-    })),
+    games.map((game) => {
+      const fields = formatGame(game);
+      const scores = scoreGame(fields, trending.get(game.id));
+      return {
+        updateOne: {
+          filter: igdbIdFilter(game.id),
+          update: { $set: { ...fields, ...scores, IGDBid: game.id } },
+          upsert: true,
+        },
+      };
+    }),
     { ordered: false }
   );
 
-interface ImportOptions {
-  updatedSince?: Date; // only games IGDB has changed since then
-  afterId?: number; // resume point: skip games up to this IGDB id
-  onPage?: (progress: { lastId: number; processed: number; total: number }) => void;
-}
+type IgdbQuery = (endpoint: string, body: string) => Promise<any>;
 
-export const importGames = async ({ updatedSince, afterId = 0, onPage }: ImportOptions = {}) => {
+const connectToIgdb = async (): Promise<IgdbQuery> => {
   const token = await getAccessToken();
-  const filter =
-    "first_release_date != null" +
-    (updatedSince ? ` & updated_at >= ${Math.floor(updatedSince.getTime() / 1000)}` : "");
-
-  const query = async (endpoint: string, body: string) => {
+  return async (endpoint, body) => {
     const res = await fetchWithRetry(`https://api.igdb.com/v4/${endpoint}`, {
       method: "POST",
       headers: {
@@ -120,6 +153,20 @@ export const importGames = async ({ updatedSince, afterId = 0, onPage }: ImportO
     await sleep(REQUEST_DELAY_MS);
     return res.json();
   };
+};
+
+interface ImportOptions {
+  trending?: Trending; // from getTrending
+  updatedSince?: Date; // only games IGDB has changed since then
+  afterId?: number; // resume point: skip games up to this IGDB id
+  onPage?: (progress: { lastId: number; processed: number; total: number }) => void;
+}
+
+export const importGames = async ({ trending, updatedSince, afterId = 0, onPage }: ImportOptions = {}) => {
+  const query = await connectToIgdb();
+  const filter =
+    "first_release_date != null" +
+    (updatedSince ? ` & updated_at >= ${Math.floor(updatedSince.getTime() / 1000)}` : "");
 
   const { count: total } = await query("games/count", `where ${filter} & id > ${afterId};`);
   let lastId = afterId;
@@ -132,14 +179,15 @@ export const importGames = async ({ updatedSince, afterId = 0, onPage }: ImportO
     const games: IgdbGame[] = await query(
       "games",
       `fields name, summary, genres.name, platforms.name, first_release_date,
-        cover.url, rating, total_rating, total_rating_count, hypes;
+        cover.url, rating, total_rating, total_rating_count, hypes,
+        alternative_names.name, game_type.type, version_parent;
       where ${filter} & id > ${lastId};
       sort id asc;
       limit ${PAGE_SIZE};`
     );
     if (games.length === 0) break;
 
-    const result = await upsertGames(games);
+    const result = await upsertGames(games, trending);
     added += result.upsertedCount;
     processed += games.length;
     lastId = games[games.length - 1].id;
@@ -147,6 +195,55 @@ export const importGames = async ({ updatedSince, afterId = 0, onPage }: ImportO
   }
 
   return { processed, added };
+};
+
+export const getTrending = async (): Promise<Trending> => {
+  const query = await connectToIgdb();
+  const lists = [];
+  for (const { type, weight } of SIGNALS) {
+    const entries: { game_id: number }[] = await query(
+      "popularity_primitives",
+      `fields game_id; where popularity_type = ${type}; sort value desc; limit ${SIGNAL_SIZE};`
+    );
+    // Scoring without a list would wrongly push down every game on it
+    if (entries.length === 0) throw new Error(`IGDB returned no data for popularity type ${type}`);
+    lists.push({ weight, gameIds: entries.map((entry) => entry.game_id) });
+  }
+  return combineSignals(lists);
+};
+
+// Rescores every game, not just imported ones: trends move daily, and games lose
+// their boost as they get older
+export const refreshScores = async (trending: Trending) => {
+  const now = Date.now();
+
+  type StoredGame = ScorableGame & {
+    _id: unknown;
+    IGDBid?: number | null;
+    browseScore?: number;
+    searchScore?: number;
+  };
+  const games = Game.find()
+    .select("IGDBid IGDBratingCount IGDBhypes releaseDate isSecondary browseScore searchScore")
+    .lean()
+    .cursor({ batchSize: 5000 });
+
+  let updated = 0;
+  let batch: any[] = [];
+  const save = async () => {
+    if (batch.length > 0) await Game.bulkWrite(batch, { ordered: false, timestamps: false });
+    updated += batch.length;
+    batch = [];
+  };
+
+  for await (const game of games as AsyncIterable<StoredGame>) {
+    const scores = scoreGame(game, trending.get(game.IGDBid ?? -1), now);
+    if (scores.browseScore === game.browseScore && scores.searchScore === game.searchScore) continue;
+    batch.push({ updateOne: { filter: { _id: game._id }, update: { $set: scores } } });
+    if (batch.length === SCORE_BATCH_SIZE) await save();
+  }
+  await save();
+  return updated;
 };
 
 export const getLastSync = async (): Promise<Date | null> =>

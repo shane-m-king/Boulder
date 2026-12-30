@@ -3,7 +3,7 @@ import Game from "@/models/gameModel";
 import { NextRequest, NextResponse } from "next/server";
 import { escapeRegex } from "@/helpers/escapeRegex";
 import { getPagination } from "@/helpers/pagination";
-import { POPULARITY_ORDER, searchGames } from "@/helpers/searchGames";
+import { BROWSE_ORDER, searchGames } from "@/helpers/searchGames";
 
 export const GET = async (request: NextRequest) => {
   try {
@@ -37,7 +37,7 @@ export const GET = async (request: NextRequest) => {
     // MongoDB has to load every matching game to return a single page
     const listGames = async () => {
       const [games, total] = await Promise.all([
-        Game.find(match).sort(POPULARITY_ORDER).skip(skip).limit(limit).lean(),
+        Game.find(match).sort(BROWSE_ORDER).skip(skip).limit(limit).lean(),
         Object.keys(match).length > 0
           ? Game.countDocuments(match)
           : Game.estimatedDocumentCount(),
