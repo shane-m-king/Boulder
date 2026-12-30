@@ -13,7 +13,8 @@ This version of Boulder is a submission to Springboard Software Engineering Boot
 - **Game Browsing** – Paginated, searchable, and filterable by genre or platform
 - **Game Details** – View full game info with genres, platforms, and user reviews
 - **Personal Library** – Add or remove games, set statuses (`Owned`, `Wishlisted`, `Not Owned`), and add notes
-- **User Profiles** – Public profile pages showing bio and library previews
+- **User Profiles** – Public profile pages showing bio, library previews, and reviews
+- **Player Browsing** – Search for other players and open their profiles, including from their reviews
 - **Reviews** – Create, edit, and view reviews (0 – 10 rating)
 - **UX Polish** – Framer Motion animations, Tailwind shimmer skeletons, and responsive dark theme
 
