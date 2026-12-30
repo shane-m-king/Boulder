@@ -2,23 +2,31 @@
 
 import { useAuth } from "@/contexts/AuthContext";
 import { useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+import { withReturnPath } from "@/helpers/authRedirect";
 
 interface ProtectedRouteProps {
   children: React.ReactNode;
 }
 
 export const ProtectedRoute = ({ children }: ProtectedRouteProps) => {
-  const { user, loading } = useAuth();
+  const { user, loading, loggedOut } = useAuth();
   const router = useRouter();
+  const hadUser = useRef(false);
 
   useEffect(() => {
-    // Redirect to login if no user found
-    if (!loading && !user) {
-      setTimeout(() => router.push("/login"), 50);
-      // toast.error("Must be logged in"); Eventually can have this, but not triggering on regular logouts.
-    }
-  }, [user, loading, router]);
+    if (user) hadUser.current = true;
+    if (loading || user) return;
+
+    // Logging out while on this page already goes to a plain login page
+    if (loggedOut && hadUser.current) return;
+
+    // Redirect to login if no user found, and come back here afterwards.
+    // Replaces this page, so Back doesn't return to it and redirect again
+    const timer = setTimeout(() => router.replace(withReturnPath("/login")), 50);
+    // toast.error("Must be logged in"); Eventually can have this, but not triggering on regular logouts.
+    return () => clearTimeout(timer);
+  }, [user, loading, loggedOut, router]);
 
   // Show loading during check
   if (loading) {

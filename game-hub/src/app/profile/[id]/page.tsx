@@ -35,7 +35,7 @@ interface Review {
   title: string;
   reviewBody: string;
   rating: number;
-  game: { _id: string };
+  game: { _id: string; title: string } | null;
 }
 
 interface UserGamesResponse {
@@ -46,6 +46,8 @@ interface ReviewsResponse {
   reviews: Review[];
 }
 
+const MORE_REVIEWS_LIMIT = 5;
+
 export const UserProfilePage = ({
   params,
 }: {
@@ -55,6 +57,7 @@ export const UserProfilePage = ({
   const [userId, setUserId] = useState("");
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [recentGames, setRecentGames] = useState<UserGame[]>([]);
+  const [reviews, setReviews] = useState<Review[]>([]);
   const [reviewsMap, setReviewsMap] = useState<Map<string, Review>>(new Map());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -97,6 +100,7 @@ export const UserProfilePage = ({
           if (review.game?._id) map.set(review.game._id, review);
         }
         setReviewsMap(map);
+        setReviews(reviewsData.reviews);
       } catch (err: any) {
         console.error("Error loading profile:", err);
         setError(err.message || "Failed to load user profile.");
@@ -110,6 +114,13 @@ export const UserProfilePage = ({
   }, [userId]);
 
   const isCurrentUser = user?.id === profile?._id;
+
+  // Reviews not already shown with the recent games, including ones for games
+  // that aren't in the library
+  const shownGameIds = new Set(recentGames.map(({ game }) => game._id));
+  const moreReviews = reviews
+    .filter(({ game }) => game && !shownGameIds.has(game._id))
+    .slice(0, MORE_REVIEWS_LIMIT);
 
   const handleSaveBio = async () => {
     const result = await toastAction(
@@ -278,6 +289,37 @@ export const UserProfilePage = ({
             View All Games →
           </Link>
         </div>
+
+        {/* Other Reviews */}
+        {moreReviews.length > 0 && (
+          <div className="mt-10">
+            <h2 className="font-display text-2xl text-boulder-accent mb-4">More Reviews</h2>
+            <ul className="space-y-4">
+              {moreReviews.map((review) => (
+                <li
+                  key={review._id}
+                  className="bg-boulder-mid/50 p-4 rounded-lg border border-boulder-gold/20"
+                >
+                  <div className="flex justify-between items-center gap-4 mb-2">
+                    <Link
+                      href={`/games/${review.game!._id}`}
+                      className="font-semibold text-boulder-gold hover:text-boulder-accent hover:underline"
+                    >
+                      {review.game!.title}
+                    </Link>
+                    <p className="text-sm text-gray-400 whitespace-nowrap">⭐ {review.rating}/10</p>
+                  </div>
+                  <h3 className="font-display text-lg mb-1">{review.title}</h3>
+                  <p className="text-gray-300 text-sm leading-relaxed">
+                    {review.reviewBody.length > 300
+                      ? review.reviewBody.slice(0, 300) + "..."
+                      : review.reviewBody}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </div>
     </ProtectedRoute>
   );

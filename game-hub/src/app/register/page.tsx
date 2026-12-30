@@ -1,9 +1,10 @@
 "use client";
-import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/contexts/AuthContext";
+import { getNextPath } from "@/helpers/authRedirect";
 import { toastAction } from "@/helpers/toastAction";
+import AuthLink from "../components/AuthLink";
 import { formatRetryAfter } from "@/helpers/retryAfter";
 
 const RegisterPage = () => {
@@ -51,7 +52,8 @@ const RegisterPage = () => {
 
   useEffect(() => {
     if (!loading && user) {
-      router.push(`/profile/${user.id}`);
+      // Replaces this page, so Back doesn't return to it and redirect again
+      router.replace(getNextPath() ?? `/profile/${user.id}`);
     }
   }, [user, loading, router]);
 
@@ -141,12 +143,12 @@ const RegisterPage = () => {
 
         <p className="text-center text-sm text-gray-400 mt-6">
           Already have an account?{" "}
-          <Link
+          <AuthLink
             href="/login"
             className="text-boulder-gold hover:text-boulder-accent font-medium"
           >
             Login here
-          </Link>
+          </AuthLink>
         </p>
       </div>
     </div>

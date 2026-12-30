@@ -14,6 +14,7 @@ interface User {
 interface AuthContextType {
   user: User | null;
   loading: boolean;
+  loggedOut: boolean; // by choice, rather than an expired session
   login: (username: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
@@ -24,6 +25,7 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loggedOut, setLoggedOut] = useState(false);
   const router = useRouter();
 
   // Fetch the current user from the auth cookie (shared by the initial
@@ -88,8 +90,9 @@ const login = async (username: string, password: string) => {
     }
 
     // Navigation is left to the calling page (login/register redirect
-    // straight to /profile/{id} once user state is set)
+    // once user state is set)
     setUser(data.data);
+    setLoggedOut(false);
   } catch (error: any) {
     console.error("Login failed:", error);
     throw error;
@@ -107,6 +110,7 @@ const login = async (username: string, password: string) => {
 
       if (res.ok) {
         setUser(null);
+        setLoggedOut(true);
         router.push("/login");
       }
     } catch (error) {
@@ -125,7 +129,7 @@ const login = async (username: string, password: string) => {
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout, refreshUser }}>
+    <AuthContext.Provider value={{ user, loading, loggedOut, login, logout, refreshUser }}>
       {children}
     </AuthContext.Provider>
   );

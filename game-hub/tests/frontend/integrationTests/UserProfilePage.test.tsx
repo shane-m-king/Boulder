@@ -52,3 +52,27 @@ describe("editing the bio", () => {
     expect(screen.getByRole("textbox")).toHaveValue("Old bio");
   });
 });
+
+describe("viewing someone else's profile", () => {
+  it("shows their reviews, including for games outside their library, and no edit button", async () => {
+    const game = (_id: string) => ({ _id, title: `Game ${_id}` });
+    const review = (id: string) => ({
+      _id: `r${id}`, title: `Review of ${id}`, reviewBody: "Text", rating: 8, game: game(id),
+    });
+    (apiRequest as jest.Mock).mockImplementation(async (url: string) => {
+      if (url.includes("/games")) {
+        return { userGames: [{ _id: "ug1", status: "Owned", updatedAt: "2026-01-01", game: game("A") }] };
+      }
+      if (url.includes("/reviews")) return { reviews: [review("A"), review("B"), { ...review("C"), game: null }] };
+      return { user: { _id: "u2", username: "someone" } };
+    });
+    render(<UserProfilePage params={Promise.resolve({ id: "u2" })} />);
+
+    expect(await screen.findByRole("heading", { name: "someone" })).toBeInTheDocument();
+    expect(screen.getAllByText(/Review of A/)).toHaveLength(1); // with its game, not repeated below
+    expect(screen.getByText("Review of B")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Game B" })).toHaveAttribute("href", "/games/B");
+    expect(screen.queryByText("Review of C")).not.toBeInTheDocument(); // game no longer exists
+    expect(screen.queryByText(/^(Edit|Add Bio)$/)).not.toBeInTheDocument();
+  });
+});

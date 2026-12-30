@@ -11,13 +11,8 @@ export const ProfileRedirectPage = () => {
 
   // Redirect to users profile
   useEffect(() => {
-    if (!loading) {
-      if (user) {
-        router.replace(`/profile/${user.id}`);
-      } else {
-        router.replace("/login");
-      }
-    }
+    // ProtectedRoute handles anyone who isn't logged in
+    if (!loading && user) router.replace(`/profile/${user.id}`);
   }, [user, loading, router]);
 
   return (

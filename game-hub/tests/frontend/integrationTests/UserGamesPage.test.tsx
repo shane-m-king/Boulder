@@ -196,4 +196,16 @@ describe("/profile/[id]/games page integration", () => {
       expect(apiRequest).toHaveBeenCalledTimes(4);
     });
   });
+
+  it("names the owner when viewing someone else's library", async () => {
+    (apiRequest as jest.Mock).mockImplementation(async (url: string) => {
+      if (url.includes("/games")) return { userGames: [], totalPages: 0 };
+      if (url.includes("/reviews")) return { reviews: [] };
+      return { user: { username: "someone" } };
+    });
+    render(<UserGamesPage params={Promise.resolve({ id: "other" })} />);
+
+    expect(await screen.findByRole("heading", { name: "someone's Library" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /back to profile/i })).toHaveAttribute("href", "/profile/other");
+  });
 });

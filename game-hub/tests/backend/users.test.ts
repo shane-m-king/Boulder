@@ -1,7 +1,9 @@
 import { NextRequest } from "next/server";
 import { GET } from "@/app/api/users/route";
 import connect from "@/dbConfig/dbConfig";
+import Review from "@/models/reviewModel";
 import User from "@/models/userModel";
+import UserGame from "@/models/userGameModel";
 import mongoose from "mongoose";
 import jwt from "jsonwebtoken";
 
@@ -58,6 +60,31 @@ describe("/api/users GET", () => {
     // Check current user flag
     const currentUser = data.data.users.find((u: any) => u.isCurrentUser);
     expect(currentUser.username).toBe("alice");
+  });
+
+  it("counts each user's games and reviews, and never returns emails", async () => {
+    const [alice, bob] = await Promise.all(
+      ["alice", "bob"].map((username) => User.findOne({ username }))
+    );
+    const id = () => new mongoose.Types.ObjectId();
+    await UserGame.collection.insertMany([
+      { user: alice._id, game: id() },
+      { user: alice._id, game: id() },
+      { user: bob._id, game: id() },
+    ]);
+    await Review.collection.insertOne({ user: bob._id, game: id() });
+
+    const res = await GET(makeRequest("http://localhost:3000/api/users?sortField=username&sortOrder=asc", token));
+    const { users } = (await res.json()).data;
+
+    expect(users.map((u: any) => [u.username, u.gameCount, u.reviewCount])).toEqual([
+      ["alice", 2, 0], ["bob", 1, 1], ["carol", 0, 0], ["dave", 0, 0], ["eve", 0, 0],
+    ]);
+    for (const user of users) {
+      expect(user).not.toHaveProperty("email");
+      expect(user).not.toHaveProperty("password");
+    }
+    await Promise.all([UserGame.deleteMany({}), Review.deleteMany({})]);
   });
 
   it("applies pagination correctly", async () => {

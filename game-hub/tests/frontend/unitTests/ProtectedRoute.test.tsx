@@ -19,11 +19,11 @@ jest.mock("react-hot-toast", () => ({
 }));
 
 describe("ProtectedRoute Component", () => {
-  const mockPush = jest.fn();
+  const mockReplace = jest.fn();
 
   beforeEach(() => {
     jest.clearAllMocks();
-    (useRouter as jest.Mock).mockReturnValue({ push: mockPush });
+    (useRouter as jest.Mock).mockReturnValue({ replace: mockReplace });
   });
 
   it("renders loading screen while authentication is in progress", () => {
@@ -56,7 +56,28 @@ describe("ProtectedRoute Component", () => {
     expect(screen.getByText(/protected content/i)).toBeInTheDocument();
   });
 
-  it("redirects to login and shows toast when unauthenticated", async () => {
+  it("doesn't redirect again after logging out on the page", async () => {
+    const auth = useAuth as jest.Mock;
+    const page = <ProtectedRoute><div>Protected Content</div></ProtectedRoute>;
+    auth.mockReturnValue({ user: { id: "123" }, loading: false, loggedOut: false });
+    const { rerender } = render(page);
+    auth.mockReturnValue({ user: null, loading: false, loggedOut: true });
+    rerender(<ProtectedRoute><div>Protected Content</div></ProtectedRoute>);
+
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+
+  it("remembers a protected page opened after logging out", async () => {
+    window.history.replaceState(null, "", "/profile/2");
+    (useAuth as jest.Mock).mockReturnValue({ user: null, loading: false, loggedOut: true });
+    render(<ProtectedRoute><div>Protected Content</div></ProtectedRoute>);
+
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/login?next=%2Fprofile%2F2"));
+  });
+
+  it("redirects to login and remembers the page when unauthenticated", async () => {
+    window.history.replaceState(null, "", "/players?search=bob");
     (useAuth as jest.Mock).mockReturnValue({
       user: null,
       loading: false,
@@ -69,7 +90,7 @@ describe("ProtectedRoute Component", () => {
     );
 
     await waitFor(() => {
-      expect(mockPush).toHaveBeenCalledWith("/login");
+      expect(mockReplace).toHaveBeenCalledWith("/login?next=%2Fplayers%3Fsearch%3Dbob");
     });
   });
 

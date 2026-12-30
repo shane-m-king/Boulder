@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { apiRequest } from "@/helpers/apiRequest";
 import { useAuth } from "@/contexts/AuthContext";
 import toast from "react-hot-toast";
+import Link from "next/link";
 import UserGameList from "@/app/components/UserGameList";
 
 interface Game {
@@ -51,6 +52,7 @@ export const UserGamePage = ({
   const [userGames, setUserGames] = useState<UserGame[]>([]);
   const [reviewsMap, setReviewsMap] = useState<Map<string, Review>>(new Map());
   const [loading, setLoading] = useState(true);
+  const [ownerName, setOwnerName] = useState("");
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
 
@@ -61,6 +63,16 @@ export const UserGamePage = ({
       setUserId(id);
     })();
   }, [params]);
+
+  const isOwner = user?.id === userId;
+
+  // The heading falls back to "User Library" if the name can't be loaded
+  useEffect(() => {
+    if (!userId || !user || isOwner) return;
+    apiRequest<{ user: { username: string } }>(`/api/users/${userId}`)
+      .then(({ user }) => setOwnerName(user.username))
+      .catch((err) => console.error("Failed to load the library's owner:", err));
+  }, [userId, user, isOwner]);
 
   // Fetch games and reviews
   useEffect(() => {
@@ -99,8 +111,14 @@ export const UserGamePage = ({
   return (
     <ProtectedRoute>
       <div className="max-w-5xl mx-auto py-10 px-4 text-foreground">
-        <h1 className="font-display text-3xl text-boulder-gold font-bold mb-8 text-center">
-          {user?.id === userId ? "My Library" : "User Library"}
+        <Link
+          href={`/profile/${userId}`}
+          className="text-sm font-medium text-boulder-gold hover:text-boulder-accent transition-all"
+        >
+          ← Back to Profile
+        </Link>
+        <h1 className="font-display text-3xl text-boulder-gold font-bold mb-8 text-center break-words">
+          {isOwner ? "My Library" : ownerName ? `${ownerName}'s Library` : "User Library"}
         </h1>
         <UserGameList
           userId={userId}

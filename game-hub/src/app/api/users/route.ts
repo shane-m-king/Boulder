@@ -1,5 +1,7 @@
 import connect from "@/dbConfig/dbConfig";
+import Review from "@/models/reviewModel";
 import User from "@/models/userModel";
+import UserGame from "@/models/userGameModel";
 import { NextRequest, NextResponse } from "next/server";
 import { verifyUser } from "@/helpers/verifyUser";
 import { escapeRegex } from "@/helpers/escapeRegex";
@@ -33,7 +35,7 @@ export const GET = async (request: NextRequest) => {
       ? requestedSortField
       : "createdAt";
     const sortOrder = searchParams.get("sortOrder") === "asc" ? 1 : -1;
-    const sort: Record<string, 1 | -1> = { [sortField]: sortOrder };
+    const sort: Record<string, 1 | -1> = { [sortField]: sortOrder, _id: 1 }; // _id keeps pagination stable
 
     // Protect emails and passwords
     const safeFields = { email: 0, password: 0 };
@@ -44,10 +46,21 @@ export const GET = async (request: NextRequest) => {
       .limit(limit)
       .sort(sort);
 
+    // How much each of these users has added
+    const countByUser = [
+      { $match: { user: { $in: users.map((user) => user._id) } } },
+      { $group: { _id: "$user", count: { $sum: 1 } } },
+    ];
+    const [gameCounts, reviewCounts] = (
+      await Promise.all([UserGame.aggregate(countByUser), Review.aggregate(countByUser)])
+    ).map((counts) => new Map(counts.map(({ _id, count }) => [String(_id), count])));
+
     // Mark who is current user
     const updatedUsers = users.map((user) => ({
       ...user.toObject(),
       isCurrentUser: userData.id === user._id.toString(),
+      gameCount: gameCounts.get(String(user._id)) ?? 0,
+      reviewCount: reviewCounts.get(String(user._id)) ?? 0,
     }));
 
     const totalUsers = await User.countDocuments(filter);

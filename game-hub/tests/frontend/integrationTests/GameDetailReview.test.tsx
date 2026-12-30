@@ -22,7 +22,7 @@ const review = (id: string, username: string, title: string) => ({
   title,
   rating: 9,
   reviewBody: `${title} body`,
-  user: { username },
+  user: { _id: `id-${username}`, username },
 });
 
 describe("reviews on the game page", () => {
@@ -183,6 +183,16 @@ describe("reviews on the game page", () => {
     await screen.findByText("Celeste");
     expect(toLocale).toHaveBeenCalledWith(undefined, { timeZone: "UTC" });
     toLocale.mockRestore();
+  });
+
+  it("links reviewers to their profiles, unless the account is gone", async () => {
+    allReviews = [review("r8", "someone", "One"), { ...review("r9", "x", "Two"), user: null as never }];
+    render(<GameCardDetailed gameId="g1" />);
+
+    expect(await screen.findByRole("link", { name: "someone" })).toHaveAttribute(
+      "href", "/profile/id-someone"
+    );
+    expect(screen.getByText("Deleted user").closest("a")).toBeNull();
   });
 
   describe("deleting", () => {

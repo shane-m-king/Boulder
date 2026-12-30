@@ -59,7 +59,9 @@ export default function UserGameCard({ userId, userGame, review }: UserGameCardP
         <div>
           <div className="flex items-center justify-between mb-2">
             <h2 className="font-display text-xl font-semibold text-boulder-gold">
-              {game.title}
+              <Link href={`/games/${game._id}`} className="hover:text-boulder-accent hover:underline">
+                {game.title}
+              </Link>
             </h2>
             <span
               className={`text-xs font-semibold px-2 py-1 rounded-md ${statusStyleMap[status]}`}

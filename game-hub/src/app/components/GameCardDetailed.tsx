@@ -5,6 +5,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { toastAction } from "@/helpers/toastAction";
 import { STATUSES } from "@/constants/statuses";
 import toast from "react-hot-toast";
+import Link from "next/link";
 import ReviewModal from "./ReviewModal";
 import DeleteReviewButton from "./DeleteReviewButton";
 import GamePages from "./GamePages";
@@ -24,7 +25,7 @@ interface Review {
   title: string;
   rating: number;
   reviewBody: string;
-  user: { username: string } | null; // null if the reviewer's account is gone
+  user: { _id: string; username: string } | null; // null if the reviewer's account is gone
 }
 
 export const GameCardDetailed = ({ gameId }: { gameId?: string }) => {
@@ -373,7 +374,16 @@ export const GameCardDetailed = ({ gameId }: { gameId?: string }) => {
               >
                 <div className="flex justify-between items-center mb-2">
                   <p className="font-semibold text-boulder-gold">
-                    {r.user?.username ?? "Deleted user"}
+                    {r.user ? (
+                      <Link
+                        href={`/profile/${r.user._id}`}
+                        className="hover:text-boulder-accent hover:underline"
+                      >
+                        {r.user.username}
+                      </Link>
+                    ) : (
+                      "Deleted user"
+                    )}
                   </p>
                   <p className="text-sm text-gray-400">⭐ {r.rating}/10</p>
                 </div>
