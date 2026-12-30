@@ -6,6 +6,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { toastAction } from "@/helpers/toastAction";
 import { STATUSES } from "@/constants/statuses";
 import ReviewModal from "@/app/components/ReviewModal";
+import DeleteReviewButton from "@/app/components/DeleteReviewButton";
 import toast from "react-hot-toast";
 import ProtectedRoute from "@/app/components/ProtectedRoute";
 
@@ -267,7 +268,12 @@ export const UserGameDetailPage = ({
   
         {/* Review Section */}
         <div>
-          <h2 className="font-display text-2xl mb-4 text-boulder-accent">Review</h2>
+          <div className="flex flex-wrap justify-between items-center gap-4 mb-4">
+            <h2 className="font-display text-2xl text-boulder-accent">Review</h2>
+            {isOwner && reviewId && (
+              <DeleteReviewButton reviewId={reviewId} onDeleted={fetchExistingReview} />
+            )}
+          </div>
   
           {existingReview ? (
             <div

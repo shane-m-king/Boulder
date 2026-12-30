@@ -6,6 +6,7 @@ import { toastAction } from "@/helpers/toastAction";
 import { STATUSES } from "@/constants/statuses";
 import toast from "react-hot-toast";
 import ReviewModal from "./ReviewModal";
+import DeleteReviewButton from "./DeleteReviewButton";
 import GamePages from "./GamePages";
 
 interface Game {
@@ -75,6 +76,11 @@ export const GameCardDetailed = ({ gameId }: { gameId?: string }) => {
     setReviewPage(1);
     setReviewsVersion((v) => v + 1);
     setOwnReview(await fetchOwnReview());
+  };
+
+  const handleReviewDeleted = () => {
+    setOwnReview(null);
+    setReviewsVersion((v) => v + 1);
   };
 
   const handleReviewPageChange = (page: number) => {
@@ -341,12 +347,17 @@ export const GameCardDetailed = ({ gameId }: { gameId?: string }) => {
         <div className="flex flex-wrap justify-between items-center gap-4 mb-4">
           <h2 className="font-display text-2xl text-boulder-accent">Reviews</h2>
           {user && ownReview !== undefined && (
-            <button
-              onClick={() => setShowReviewModal(true)}
-              className="bg-boulder-gold text-boulder-dark font-semibold px-4 py-2 rounded-md hover:bg-boulder-accent hover:shadow-lg transition-all cursor-pointer"
-            >
-              {ownReview ? "Edit Your Review" : "Write a Review"}
-            </button>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                onClick={() => setShowReviewModal(true)}
+                className="bg-boulder-gold text-boulder-dark font-semibold px-4 py-2 rounded-md hover:bg-boulder-accent hover:shadow-lg transition-all cursor-pointer"
+              >
+                {ownReview ? "Edit Your Review" : "Write a Review"}
+              </button>
+              {ownReview && (
+                <DeleteReviewButton reviewId={ownReview._id} onDeleted={handleReviewDeleted} />
+              )}
+            </div>
           )}
         </div>
         {!reviews ? (

@@ -109,7 +109,9 @@ describe("/profile/[id]/games/[gameId] page integration", () => {
 
     // Buttons visible for owner
     expect(screen.getByText(/save changes/i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /review/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Review" })).toBeInTheDocument();
+
+    expect(screen.getByRole("button", { name: "Delete Review" })).toBeInTheDocument();
 
     // Back link
     expect(screen.getByText(/back to my games/i)).toBeInTheDocument();
@@ -169,5 +171,38 @@ describe("/profile/[id]/games/[gameId] page integration", () => {
     await waitFor(() => {
       expect(toastAction).toHaveBeenCalled();
     });
+  });
+
+  it("deletes the review after confirming", async () => {
+    (useAuth as jest.Mock).mockReturnValue({ user: mockUser, loading: false });
+    let deleted = false;
+    (apiRequest as jest.Mock).mockImplementation(async (url: string, options?: RequestInit) => {
+      if (options?.method === "DELETE") {
+        deleted = true;
+        return undefined;
+      }
+      if (url.includes("/reviews")) return deleted ? { reviews: [] } : mockReviewsResponse;
+      return mockUserGameResponse;
+    });
+
+    render(<UserGameDetailPage params={mockParams} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Delete Review" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+
+    expect(await screen.findByText(/haven't reviewed this game yet/i)).toBeInTheDocument();
+    expect(apiRequest).toHaveBeenCalledWith("/api/reviews/r1", { method: "DELETE" });
+    expect(screen.queryByRole("button", { name: "Delete Review" })).not.toBeInTheDocument();
+  });
+
+  it("doesn't offer to delete someone else's review", async () => {
+    (useAuth as jest.Mock).mockReturnValue({ user: { ...mockUser, id: "visitor" }, loading: false });
+    (apiRequest as jest.Mock).mockImplementation(async (url: string) =>
+      url.includes("/reviews") ? mockReviewsResponse : mockUserGameResponse
+    );
+
+    render(<UserGameDetailPage params={mockParams} />);
+
+    expect(await screen.findByText("Amazing Experience")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete Review" })).not.toBeInTheDocument();
   });
 });

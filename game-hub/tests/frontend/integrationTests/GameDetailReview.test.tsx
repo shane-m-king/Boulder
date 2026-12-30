@@ -46,6 +46,12 @@ describe("reviews on the game page", () => {
         allReviews = [...ownReviews, ...allReviews];
         return { review: ownReviews[0] };
       }
+      if (options?.method === "DELETE") {
+        const id = url.split("/").pop();
+        ownReviews = ownReviews.filter((r) => r._id !== id);
+        allReviews = allReviews.filter((r) => r._id !== id);
+        return undefined; // the API sends no data back
+      }
       if (url === "/api/games/g1") return { game };
       if (url.startsWith("/api/games/g1/reviews?page=")) {
         const page = Number(url.split("page=")[1]);
@@ -177,5 +183,49 @@ describe("reviews on the game page", () => {
     await screen.findByText("Celeste");
     expect(toLocale).toHaveBeenCalledWith(undefined, { timeZone: "UTC" });
     toLocale.mockRestore();
+  });
+
+  describe("deleting", () => {
+    const deleteCalls = () =>
+      (apiRequest as jest.Mock).mock.calls.filter(([, options]) => options?.method === "DELETE");
+
+    beforeEach(async () => {
+      ownReviews = [review("r1", "tester", "My review")];
+      allReviews = [...ownReviews, review("r9", "someone", "Another review")];
+      render(<GameCardDetailed gameId="g1" />);
+      fireEvent.click(await screen.findByRole("button", { name: "Delete Review" }));
+    });
+
+    it("removes the review once confirmed and offers to write a new one", async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+
+      expect(await screen.findByRole("button", { name: "Write a Review" })).toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByText("My review")).not.toBeInTheDocument());
+      expect(screen.getByText("Another review")).toBeInTheDocument();
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Delete Review" })).not.toBeInTheDocument();
+      expect(deleteCalls()).toEqual([["/api/reviews/r1", { method: "DELETE" }]]);
+    });
+
+    it("deletes nothing when cancelled or dismissed with Escape", () => {
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "Delete Review" }));
+      fireEvent.keyDown(document, { key: "Escape" });
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+      expect(deleteCalls()).toHaveLength(0);
+    });
+
+    it("keeps the review and the confirmation when deleting fails", async () => {
+      jest.spyOn(console, "error").mockImplementation(() => {});
+      (apiRequest as jest.Mock).mockRejectedValueOnce(new Error("Server is down"));
+
+      fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+
+      await waitFor(() => expect(screen.getByRole("button", { name: "Delete" })).toBeEnabled());
+      expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Edit Your Review" })).toBeInTheDocument();
+    });
   });
 });
