@@ -28,7 +28,7 @@ export const POST = async (request: NextRequest) => {
     await connect();
 
     // Verify token and get user data - return response on failure
-    const userData = verifyUser(request);
+    const userData = await verifyUser(request);
     if (userData instanceof NextResponse) return userData;
 
     // Reject tokens for accounts that no longer exist (a JWT stays valid for

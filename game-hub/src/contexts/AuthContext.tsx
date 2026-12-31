@@ -39,7 +39,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     if (res.ok) {
       const data = await res.json();
       setUser(data.data.user);
-    } else {
+    } else if (res.status === 401) {
+      // Other failures are server trouble, which says nothing about the login
       setUser(null);
     }
   }, []);

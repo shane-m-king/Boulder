@@ -26,6 +26,15 @@ const userSchema = new Schema(
       type: String,
       default: "",
     },
+    // Raised to end every existing login (see helpers/verifyUser.ts)
+    sessionVersion: {
+      type: Number,
+      default: 0,
+    },
+    hiddenFromPlayers: {
+      type: Boolean, // left out of the Players page and its search
+      default: false,
+    },
   },
   {
     timestamps: true,

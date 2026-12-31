@@ -16,6 +16,7 @@ This version of Boulder is a submission to Springboard Software Engineering Boot
 - **User Profiles** – Public profile pages showing bio, library previews, and reviews
 - **Player Browsing** – Search for other players and open their profiles, including from their reviews
 - **Reviews** – Create, edit, and view reviews (0 – 10 rating)
+- **Account Settings** – Change username, bio, email, or password, hide from the Players page, or delete the account
 - **UX Polish** – Framer Motion animations, Tailwind shimmer skeletons, and responsive dark theme
 
 ---

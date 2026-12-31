@@ -23,7 +23,7 @@ const ALLOWED_SORT_FIELDS = ["createdAt", "updatedAt", "rating", "title"];
       if (idCheckFailed) return idCheckFailed;
 
        // Verify token and get user data - return response on failure
-      const userData = verifyUser(request);
+      const userData = await verifyUser(request);
       if (userData instanceof NextResponse) return userData;
   
       const { searchParams } = new URL(request.url);

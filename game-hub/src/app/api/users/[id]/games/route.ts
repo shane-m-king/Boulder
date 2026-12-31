@@ -30,7 +30,7 @@ export const GET = async (request: NextRequest, context: { params: Promise<Param
     if (idCheckFailed) return idCheckFailed;
 
      // Verify token and get user data - return response on failure
-    const userData = verifyUser(request);
+    const userData = await verifyUser(request);
     if (userData instanceof NextResponse) return userData;
 
     const { searchParams } = new URL(request.url);
@@ -135,7 +135,7 @@ export const POST = async (request: NextRequest, context: { params: Promise<Para
     const params = await context.params;
 
     // Verify token and get user data - return response on failure
-    const userData = verifyUser(request);
+    const userData = await verifyUser(request);
     if (userData instanceof NextResponse) return userData;
     if (userData.id !== params.id) {
       console.error("Authentication failed")

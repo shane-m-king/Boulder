@@ -15,7 +15,7 @@ export const GET = async (request: NextRequest) => {
     await connect();
 
     // Verify token and get user data - return response on failure
-    const userData = verifyUser(request);
+    const userData = await verifyUser(request);
     if (userData instanceof NextResponse) return userData;
     
     const { searchParams } = new URL(request.url);
@@ -25,9 +25,10 @@ export const GET = async (request: NextRequest) => {
 
     // Set up searching for specific usernames
     const search = (searchParams.get("search") || "").trim();
-    const filter = search
-      ? { username: { $regex: escapeRegex(search), $options: "i" } }
-      : {};
+    const filter = {
+      hiddenFromPlayers: { $ne: true },
+      ...(search && { username: { $regex: escapeRegex(search), $options: "i" } }),
+    };
 
     // Sort results (fall back to default if requested field isn't allowed)
     const requestedSortField = searchParams.get("sortField") || "createdAt";
@@ -38,7 +39,7 @@ export const GET = async (request: NextRequest) => {
     const sort: Record<string, 1 | -1> = { [sortField]: sortOrder, _id: 1 }; // _id keeps pagination stable
 
     // Protect emails and passwords
-    const safeFields = { email: 0, password: 0 };
+    const safeFields = { email: 0, password: 0, sessionVersion: 0 };
 
     // Get users
     const users = await User.find(filter, safeFields)

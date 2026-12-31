@@ -6,6 +6,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { verifyUser } from "@/helpers/verifyUser";
 import { invalidId } from "@/helpers/invalidId";
 import { parseJsonBody } from "@/helpers/parseJsonBody";
+import { confirmOwner } from "@/helpers/confirmOwner";
 import { isDuplicateKeyError } from "@/helpers/isDuplicateKeyError";
 
 interface Params {
@@ -13,7 +14,7 @@ interface Params {
 }
 
 // Protect emails and passwords
-const safeFields = { email: 0, password: 0 };
+const safeFields = { email: 0, password: 0, sessionVersion: 0 };
 
 export const GET = async (request: NextRequest, context: { params: Promise<Params> }) => {
   try {
@@ -26,11 +27,15 @@ export const GET = async (request: NextRequest, context: { params: Promise<Param
     if (idCheckFailed) return idCheckFailed;
 
     // Verify token and get user data - return response on failure
-    const userData = verifyUser(request);
+    const userData = await verifyUser(request);
     if (userData instanceof NextResponse) return userData;
 
-    // Get user
-    const foundUser = await User.findOne({ _id: params.id }, safeFields);
+    // Get user. Whether someone chose to be hidden is their own business
+    const isCurrentUser = userData.id === params.id;
+    const foundUser = await User.findOne(
+      { _id: params.id },
+      isCurrentUser ? safeFields : { ...safeFields, hiddenFromPlayers: 0 }
+    );
 
     if (!foundUser) {
       console.error("User not found");
@@ -40,10 +45,7 @@ export const GET = async (request: NextRequest, context: { params: Promise<Param
       );
     }
 
-    const user = {
-      ...foundUser.toObject(),
-      isCurrentUser: userData.id === foundUser._id.toString(),
-    };
+    const user = { ...foundUser.toObject(), isCurrentUser };
 
     return NextResponse.json({
       success: true,
@@ -73,7 +75,7 @@ export const PATCH = async (request: NextRequest, context: { params: Promise<Par
     if (idCheckFailed) return idCheckFailed;
   
     // Verify token and get user data
-    const userData = verifyUser(request);
+    const userData = await verifyUser(request);
     if (userData instanceof NextResponse) return userData;
   
     // Only allow user to update their own profile
@@ -87,7 +89,7 @@ export const PATCH = async (request: NextRequest, context: { params: Promise<Par
   
     const body = await parseJsonBody(request);
     if (body instanceof NextResponse) return body;
-    const updates: Record<string, string> = {};
+    const updates: Record<string, string | boolean> = {};
   
     // Validate and set username
     if (body.username !== undefined) {
@@ -129,6 +131,18 @@ export const PATCH = async (request: NextRequest, context: { params: Promise<Par
         );
       }
       updates.bio = bio;
+    }
+  
+    // Validate and set visibility
+    if (body.hiddenFromPlayers !== undefined) {
+      if (typeof body.hiddenFromPlayers !== "boolean") {
+        console.error("Invalid visibility");
+        return NextResponse.json(
+          { success: false, error: "hiddenFromPlayers must be true or false" },
+          { status: 400 }
+        );
+      }
+      updates.hiddenFromPlayers = body.hiddenFromPlayers;
     }
   
     if (Object.keys(updates).length === 0) {
@@ -185,22 +199,9 @@ export const DELETE = async (request: NextRequest, context: { params: Promise<Pa
 
     const params = await context.params;
   
-    // Check if [id] is valid ObjectId
-    const idCheckFailed = invalidId(params.id);
-    if (idCheckFailed) return idCheckFailed;
-  
-    // Verify token and get user data - return response on failure
-    const userData = verifyUser(request);
-    if (userData instanceof NextResponse) return userData;
-  
-    // Only allow user to update their own profile
-    if (userData.id !== params.id) {
-      console.error("Authentication failed");
-      return NextResponse.json(
-        { success: false, error: "Unauthorized" },
-        { status: 403 }
-      );
-    }
+    // Only the owner can delete an account, and has to enter their password
+    const confirmed = await confirmOwner(request, params.id);
+    if (confirmed instanceof NextResponse) return confirmed;
 
     // Remove the user's library entries and reviews first, so a partial
     // failure can't leave orphaned documents pointing at a deleted user

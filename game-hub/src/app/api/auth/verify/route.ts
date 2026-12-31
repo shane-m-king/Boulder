@@ -3,7 +3,7 @@ import { verifyUser } from "@/helpers/verifyUser";
 
 export const GET = async (request: NextRequest) => {
   try {
-    const verified = verifyUser(request);
+    const verified = await verifyUser(request);
     if (verified instanceof NextResponse) return verified;
     return NextResponse.json({ success: true, message: "User verified successfully", data: { user: verified } }, { status: 200 });
   } catch (error: any) {

@@ -64,7 +64,7 @@ export const PATCH = async (request: NextRequest, context: { params: Promise<Par
     if (idCheckFailed) return idCheckFailed;
     
     // Verify token and get user data - return response on failure
-    const userData = verifyUser(request);
+    const userData = await verifyUser(request);
     if (userData instanceof NextResponse) return userData;
 
     // Only allow user to update their own review
@@ -184,7 +184,7 @@ export const DELETE = async (request: NextRequest, context: { params: Promise<Pa
     if (idCheckFailed) return idCheckFailed;
 
     // Verify token and get user data
-    const userData = verifyUser(request);
+    const userData = await verifyUser(request);
     if (userData instanceof NextResponse) return userData;
 
     // Only allow user to delete their own review

@@ -2,8 +2,8 @@ import connect from "@/dbConfig/dbConfig";
 import User from "@/models/userModel";
 import { NextRequest, NextResponse } from "next/server";
 import bcryptjs from "bcryptjs";
-import jwt from "jsonwebtoken";
 import { parseJsonBody } from "@/helpers/parseJsonBody";
+import { setAuthCookie } from "@/helpers/authCookie";
 import { checkRateLimit, resetRateLimit, getClientIp, AUTH_RATE_LIMIT, AUTH_IP_RATE_LIMIT } from "@/helpers/rateLimit";
 
 // Hash of a random string nobody knows, compared against when the username
@@ -67,15 +67,6 @@ export const POST = async (request: NextRequest) => {
     // Only failed attempts should count towards locking this account
     await resetRateLimit(accountKey);
 
-    // Create token
-    const tokenData = {
-      id: user._id,
-      username: user.username,
-      email: user.email
-    }
-
-    const token = jwt.sign(tokenData, process.env.JWT_SECRET!, {expiresIn: "24h"});
-
     const response = NextResponse.json({ 
       success: true, 
       message: "Login successful",
@@ -85,12 +76,7 @@ export const POST = async (request: NextRequest) => {
         email: user.email,
       }
     }, { status: 200 });
-    response.cookies.set("token", token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "strict",
-      maxAge: 24 * 60 * 60
-    });
+    setAuthCookie(response, user);
 
     return response;
         

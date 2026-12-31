@@ -6,6 +6,7 @@ import Game from "@/models/gameModel";
 import UserGame from "@/models/userGameModel";
 import Review from "@/models/reviewModel";
 import mongoose from "mongoose";
+import bcryptjs from "bcryptjs";
 import jwt from "jsonwebtoken";
 
 const makeRequest = (
@@ -141,6 +142,21 @@ describe("/api/users/[id] Route", () => {
     expect(data.data.user.isCurrentUser).toBe(true);
   });
 
+  it("saves the visibility setting and shows it only to its owner", async () => {
+    const params = { params: Promise.resolve({ id: testUser._id.toString() }) };
+    const url = `http://localhost:3000/api/users/${testUser._id}`;
+    const otherToken = jwt.sign({ id: otherUser._id.toString() }, process.env.JWT_SECRET as string);
+
+    expect((await PATCH(makeRequest(url, "PATCH", { hiddenFromPlayers: "yes" }, token), params)).status).toBe(400);
+    expect((await PATCH(makeRequest(url, "PATCH", { hiddenFromPlayers: true }, token), params)).status).toBe(200);
+
+    const own = (await (await GET(makeRequest(url, "GET", undefined, token), params)).json()).data.user;
+    const others = (await (await GET(makeRequest(url, "GET", undefined, otherToken), params)).json()).data.user;
+    expect(own.hiddenFromPlayers).toBe(true);
+    expect(others.username).toBe(own.username); // the profile itself still opens
+    expect(others).not.toHaveProperty("hiddenFromPlayers");
+  });
+
   it("rejects updates from unauthorized user", async () => {
     const otherToken = jwt.sign(
       {
@@ -217,7 +233,7 @@ describe("/api/users/[id] Route", () => {
     const userToDelete = await User.create({
       username: "deleteUser",
       email: "delete@test.com",
-      password: "password123",
+      password: await bcryptjs.hash("password123", 4),
     });
 
     const deleteToken = jwt.sign(
@@ -233,7 +249,7 @@ describe("/api/users/[id] Route", () => {
     const req = makeRequest(
       `http://localhost:3000/api/users/${userToDelete._id}`,
       "DELETE",
-      undefined,
+      { currentPassword: "password123" },
       deleteToken
     );
 
@@ -252,7 +268,7 @@ describe("/api/users/[id] Route", () => {
     const userToDelete = await User.create({
       username: "cascadeuser",
       email: "cascade@test.com",
-      password: "password123",
+      password: await bcryptjs.hash("password123", 4),
     });
 
     const game = await Game.create({
@@ -293,7 +309,7 @@ describe("/api/users/[id] Route", () => {
     const req = makeRequest(
       `http://localhost:3000/api/users/${userToDelete._id}`,
       "DELETE",
-      undefined,
+      { currentPassword: "password123" },
       deleteToken
     );
     const res = await DELETE(req, {
@@ -311,6 +327,27 @@ describe("/api/users/[id] Route", () => {
     expect(setCookie).toContain("token=;");
 
     await Game.deleteMany({ _id: game._id });
+  });
+
+  it.each([
+    [undefined, 400],
+    ["wrong", 403],
+  ])("doesn't delete anything when the password is %s", async (currentPassword, status) => {
+    const user = await User.create({
+      username: `keep${status}`, email: `keep${status}@test.com`, password: await bcryptjs.hash("password123", 4),
+    });
+    await Review.collection.insertOne({ user: user._id, game: new mongoose.Types.ObjectId() });
+    const userToken = jwt.sign({ id: user._id.toString() }, process.env.JWT_SECRET as string);
+
+    const res = await DELETE(
+      makeRequest(`http://localhost:3000/api/users/${user._id}`, "DELETE", { currentPassword }, userToken),
+      { params: Promise.resolve({ id: user._id.toString() }) }
+    );
+
+    expect(res.status).toBe(status);
+    expect(await User.countDocuments({ _id: user._id })).toBe(1);
+    expect(await Review.countDocuments({ user: user._id })).toBe(1);
+    await Review.deleteMany({ user: user._id });
   });
 
   it("rejects delete by another user", async () => {

@@ -25,7 +25,7 @@ export const GET = async (request: NextRequest, context: { params: Promise<Param
     if (gameIdCheckFailed) return gameIdCheckFailed;
 
      // Verify token and get user data - return response on failure
-    const userData = verifyUser(request);
+    const userData = await verifyUser(request);
     if (userData instanceof NextResponse) return userData;
 
     // Get game for specific user
@@ -86,7 +86,7 @@ export const PATCH = async (request: NextRequest, context: { params: Promise<Par
     if (gameIdCheckFailed) return gameIdCheckFailed;
 
     // Verify token and get user data - return response on failure
-    const userData = verifyUser(request);
+    const userData = await verifyUser(request);
     if (userData instanceof NextResponse) return userData;
 
     // Only allow user to update their own game profile
@@ -205,7 +205,7 @@ export const DELETE = async (request: NextRequest, context: { params: Promise<Pa
     if (gameIdCheckFailed) return gameIdCheckFailed;
 
     // Verify token and get user data - return response on failure
-    const userData = verifyUser(request);
+    const userData = await verifyUser(request);
     if (userData instanceof NextResponse) return userData;
 
     // Only allow user to delete from their own game profile

@@ -87,6 +87,18 @@ describe("/api/users GET", () => {
     await Promise.all([UserGame.deleteMany({}), Review.deleteMany({})]);
   });
 
+  it("leaves out players who chose to be hidden, from searches too", async () => {
+    await User.updateOne({ username: "bob" }, { hiddenFromPlayers: true });
+    const list = async (query: string) =>
+      (await (await GET(makeRequest(`http://localhost:3000/api/users${query}`, token))).json()).data;
+
+    const all = await list("");
+    expect(all.users.map((u: any) => u.username)).not.toContain("bob");
+    expect(all.total).toBe(4);
+    expect((await list("?search=bob")).users).toEqual([]);
+    await User.updateOne({ username: "bob" }, { hiddenFromPlayers: false });
+  });
+
   it("applies pagination correctly", async () => {
     const req = makeRequest("http://localhost:3000/api/users?page=2&limit=2", token);
     const res = await GET(req);

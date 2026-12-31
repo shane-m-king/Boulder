@@ -3,22 +3,21 @@ import User from "@/models/userModel";
 import { NextRequest, NextResponse } from "next/server";
 import bcryptjs from "bcryptjs";
 import { z } from "zod";
+import { emailSchema, passwordSchema } from "@/helpers/accountSchemas";
 import { parseJsonBody } from "@/helpers/parseJsonBody";
 import { isDuplicateKeyError } from "@/helpers/isDuplicateKeyError";
 import { checkRateLimit, getClientIp, AUTH_RATE_LIMIT } from "@/helpers/rateLimit";
 
 // Zod schema for request body
 const registerSchema = z.object({
-  email: z.string({ message: "Invalid email address" }).trim().toLowerCase().pipe(z.email({ message: "Invalid email address" })),
+  email: emailSchema,
   // Trim before the length checks, so padding can't sneak a short name through
   username: z.string()
     .trim()
     .toLowerCase()
     .min(3, { message: "Username minimum 3 characters" })
     .max(20, { message: "Username maximum 20 characters" }),
-  password: z.string()
-    .min(6, { message: "Password minimum 6 characters" })
-    .max(30, { message: "Password maximum 30 characters" })
+  password: passwordSchema,
 });
 
 export const POST = async (request: NextRequest) => {
